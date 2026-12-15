@@ -46,7 +46,7 @@ Last change: 6th Nov 2026
 
 
 ## Konventionen
-- Compaction: Blöcke **IMMER** hinten in `$HOME\Python-Projekte\Benchmarks\COMPACTIONS.md` anhängen
+- Compaction: Blöcke **IMMER** hinten in `$HOME\Python-Projekte\Benchmarks\MEMORIES.md` anhängen
   (Dateiname großgeschrieben, analog CHANGELOG.md; kein Unterordner).
   CHANGELOG = „was", Compaction = „warum/next". Nur per Write/Edit-Tool schreiben.
 
