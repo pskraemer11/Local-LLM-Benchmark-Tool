@@ -258,6 +258,9 @@ try {
         Write-Host "Resolve the local changes, then run: git switch $defaultBranch; git pull --ff-only"
         return
     }
+    # Lokalen Wave-Branch aufraeumen, falls gh --delete-branch ihn nicht
+    # schon entfernt hat; -d verweigert Unmerged, Fehler folgenlos.
+    try { Invoke-Git @('branch', '-d', $Branch) 2>$null | Out-Null } catch { }
     "Done: $Branch merged, $defaultBranch pulled."
 } finally {
     Pop-Location
