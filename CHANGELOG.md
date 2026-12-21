@@ -6,6 +6,12 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Privacy-Bereichslogik: neue Zweighübe blockieren nicht mehr an alter Historie (22.12.2026)
+
+- **fix(privacy):** `privacy_gate.py` prüft bei einem Push eines **neuen** Zweigs (ohne bekannten vorherigen Stand) jetzt nur die Commits, die auf keinem Remote liegen (`--not --remotes`, wie die gemeinsame Hook-Vorlage) — statt der gesamten Historie. Bisher sperrte der Scan auch bereits veröffentlichte Commits: 23 alte, seit Langem auf GitHub öffentliche Commits bis zum Initial-Commit tragen eine private E-Mail-Domain aus der Zeit vor der Privacy-Regel und blockierten jeden Behelfszweig-Versand (reproduziert am 21.12.2026 am gescheiterten `welle-20261221-2353`-Push). Veröffentlichte Historie bleibt nach Projektregel unangetastet und künftig aus dem ausgehenden Bereich ausgeschlossen; ohne Remote bleibt der Scan vollständig (fail closed).
+- **fix(ci):** `review.yml` und `ci.yml` ersetzen die Null-Basis (`github.event.before` bei neuem Zweig) durch den Abzweigpunkt vom Standardzweig (`git merge-base`), damit der GitHub-Prüflauf denselben Sinnbereich prüft statt ins Leere zu laufen.
+- **tests:** Drei neue Regressionstests: neuer Zweig ignoriert veröffentlichte Historie, neuer Zweig prüft neue Commits weiterhin strikt, `check-range` mit Null-Basis respektiert veröffentlichte Historie. Privacy-Suite: 30 Tests grün.
+
 ## Bring-Schuld-Post-Commit-Hook entfernt (21.12.2026)
 
 - **hooks:** `.githooks/post-commit` und `.githooks/post_commit_bump_submodule.ps1` sind entfernt. Der Hook hob nach jedem Commit auf `main` den Submodul-Pointer im Projekt „automatisierter Benchmark-Abgleich" (`external/benchmarks`) — ein Mechanismus, der seit der bewussten Submodul-Entfernung im Verbraucherprojekt am 17.12.2026 (ADR 0004 dort) ins Leere lief: Der Pfad existiert dort nicht mehr im Index, `git rev-parse HEAD:external/benchmarks` gibt den Ausdruck als Text zurück statt leer zu scheitern, das nachfolgende `git add` scheitert, und der Hook protokolliete trotzdem Erfolg (Log unter `%LOCALAPPDATA%/OpenAI/Codex/benchmark-abgleich-submodule.log`).

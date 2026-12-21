@@ -305,6 +305,88 @@ def test_pre_push_checks_only_commits_not_already_on_remote(tmp_path: Path) -> N
     assert result.returncode == 0
 
 
+def test_pre_push_new_branch_ignores_published_history(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "--quiet")
+    _git(tmp_path, "config", "user.name", "Synthetic Contributor")
+    _git(tmp_path, "config", "user.email", "synthetic-identity@" + "online.de")
+    (tmp_path / "file.txt").write_text("legacy commit\n", encoding="utf-8")
+    _git(tmp_path, "add", "file.txt")
+    _git(tmp_path, "commit", "--quiet", "-m", "docs: synthetic legacy commit")
+    legacy_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    # Simulate the legacy commit being already published on a remote.
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", legacy_commit)
+
+    _git(tmp_path, "config", "user.email", "clean" + "@example.org")
+    (tmp_path / "file.txt").write_text("clean follow-up\n", encoding="utf-8")
+    _git(tmp_path, "add", "file.txt")
+    _git(tmp_path, "commit", "--quiet", "-m", "docs: clean follow-up")
+    local_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    zero_sha = "0" * len(local_commit)
+
+    result = _run_gate(tmp_path, "pre-push", stdin=f"refs/heads/main {local_commit} refs/heads/main {zero_sha}\n")
+
+    assert result.returncode == 0
+
+
+def test_pre_push_new_branch_still_checks_new_commits(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "--quiet")
+    _git(tmp_path, "config", "user.name", "Synthetic Contributor")
+    _git(tmp_path, "config", "user.email", "clean" + "@example.org")
+    (tmp_path / "file.txt").write_text("legacy commit\n", encoding="utf-8")
+    _git(tmp_path, "add", "file.txt")
+    _git(tmp_path, "commit", "--quiet", "-m", "docs: synthetic legacy commit")
+    legacy_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", legacy_commit)
+
+    bad_commit_env = os.environ.copy()
+    bad_commit_env["GIT_COMMITTER_EMAIL"] = "synthetic-identity@" + "posteo.de"
+    (tmp_path / "file.txt").write_text("new offending commit\n", encoding="utf-8")
+    _git(tmp_path, "add", "file.txt")
+    _git(tmp_path, "commit", "--quiet", "-m", "docs: offending follow-up", env=bad_commit_env)
+    local_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    zero_sha = "0" * len(local_commit)
+
+    result = _run_gate(tmp_path, "pre-push", stdin=f"refs/heads/main {local_commit} refs/heads/main {zero_sha}\n")
+
+    assert result.returncode != 0
+    assert "outgoing commit author/committer metadata" in result.stdout
+    assert "synthetic-identity" not in result.stdout + result.stderr
+
+
+def test_ci_commit_range_zero_base_respects_published_history(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "--quiet")
+    _git(tmp_path, "config", "user.name", "Synthetic Contributor")
+    _git(tmp_path, "config", "user.email", "synthetic-identity@" + "online.de")
+    (tmp_path / "file.txt").write_text("legacy commit\n", encoding="utf-8")
+    _git(tmp_path, "add", "file.txt")
+    _git(tmp_path, "commit", "--quiet", "-m", "docs: synthetic legacy commit")
+    legacy_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    _git(tmp_path, "update-ref", "refs/remotes/origin/main", legacy_commit)
+
+    _git(tmp_path, "config", "user.email", "clean" + "@example.org")
+    (tmp_path / "file.txt").write_text("clean follow-up\n", encoding="utf-8")
+    _git(tmp_path, "add", "file.txt")
+    _git(tmp_path, "commit", "--quiet", "-m", "docs: clean follow-up")
+    local_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    zero_sha = "0" * len(local_commit)
+
+    result = _run_gate(tmp_path, "check-range", args=(zero_sha, local_commit))
+
+    assert result.returncode == 0
+
+
 def _copy_hook_runtime(destination: Path, hook_name: str) -> Path:
     hook_directory = destination / ".githooks"
     source_directory = destination / "src"
