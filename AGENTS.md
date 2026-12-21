@@ -87,3 +87,27 @@ Last change: 6th Nov 2026
 - `pyproject.toml` konfiguriert die Testquellen unter `tests/` und `pytest/`; neue Tests dort nach Domäne gliedern.
 - Laufartefakte gehören ausschließlich nach `pytest/artifacts/`; kein `pytest/__init__.py` anlegen.
 - Der vollständige Prüfablauf und die einmalige Einrichtung der Hooks stehen in `.githooks/README.md`.
+
+## Tests – tmp_path-Workaround (Codex-Windows-Sandbox)
+
+Pytest legt `tmp_path`- und Basetemp-Verzeichnisse mit `mode=0o700` an;
+die Codex-Sandbox kann danach nicht mehr darauf zugreifen. Daher gilt
+in diesem Repo:
+
+1. Ein dauerhaft vorhandener Repo-Ordner dient als Artefakt-Root, z. B.
+   `tests/artifacts/` (in `tests/conftest.py` angelegt).
+2. `tests/artifacts/` ist in `.gitignore` aufgenommen.
+3. Pro Test ein eigener Ordner unter `tests/artifacts/` mit `.mkdir()`
+   (ohne `mode`).
+4. Nach dem Test mit `shutil.rmtree(..., ignore_errors=True)` aufräumen.
+5. Kein `--basetemp`-Flag verwenden.
+
+Zu vermeiden:
+
+- `tmp_path` (Pytest)
+- `tmp_path_factory.mktemp`
+- `tempfile.TemporaryDirectory` / `tempfile.mkdtemp`
+  (auch diese erzeugen intern `0o700`-Ordner)
+
+Die Testartefakte liegen vorübergehend im Repo; da `tests/artifacts/`
+bereits ignoriert ist, ist das als Projektkonvention vertretbar.

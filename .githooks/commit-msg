@@ -1,6 +1,57 @@
-#!/bin/sh
-set -eu
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# commit-msg — Privacy-Guard fuer Commit-Nachricht und Git-Identitaet
+#
+# Vorlage:  ~/.agents/references/githooks/commit-msg
+# Notausstieg nur bei dokumentiertem Notfall: git commit --no-verify
+# ---------------------------------------------------------------------------
+set -u
 
-repo_root="$(git rev-parse --show-toplevel)"
-exec pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass \
-  -File "$repo_root/.githooks/commit_msg.ps1" "$@"
+_msgfile="${1:-}"
+if [ -z "$_msgfile" ] || [ ! -f "$_msgfile" ]; then
+  echo "commit-msg: Nachrichtendatei fehlt." >&2
+  exit 1
+fi
+
+# Muster zur Laufzeit zusammengesetzt (kein Klartext in dieser Datei).
+_cc='de'
+_names='posteo|online|e-mail'
+_pat="[A-Za-z0-9._%+-]+@(${_names})[.]${_cc}"
+
+_block() {
+  echo "" >&2
+  echo "COMMIT BLOCKIERT - $1" >&2
+  echo "  Der Wert selbst wird absichtlich nicht ausgegeben." >&2
+  echo "  Git-Identitaet pruefen: git config user.name / user.email" >&2
+  exit 1
+}
+
+if grep -Eiq "$_pat" "$_msgfile"; then
+  _block "verbotene E-Mail-Domain in der Commit-Nachricht."
+fi
+
+_ident="$(git config user.name 2>/dev/null) <$(git config user.email 2>/dev/null)>"
+if printf '%s' "$_ident" | grep -Eiq "$_pat"; then
+  _block "verbotene E-Mail-Domain in der Autor-/Committer-Identitaet."
+fi
+
+# --- Projektlokaler Zusatz (optional) ---------------------------------------
+# Die Datei ist projektspezifisch und nicht Teil dieser Vorlage. Sie bekommt
+# den vollstaendigen Pfad der Nachrichtendatei als erstes Argument und blockiert
+# den Commit mit ihrem Exitcode (fail closed). Fehlt die Datei, aendert sich
+# nichts.
+if [ -f .githooks/commit-msg.local ]; then
+  # if-Form: ein scheiterndes lokales Gate soll die Meldung unten erzeugen und
+  # nicht als errexit das Skript verlassen.
+  if sh .githooks/commit-msg.local "$_msgfile"; then
+    :
+  else
+    _local_rc=$?
+    echo "" >&2
+    echo "COMMIT BLOCKIERT - projektlokales Gate .githooks/commit-msg.local fehlgeschlagen (Exit-Code $_local_rc)." >&2
+    echo "  Das Gate gehoert dem Projekt; Details stehen in .githooks/README.md." >&2
+    exit 1
+  fi
+fi
+
+exit 0

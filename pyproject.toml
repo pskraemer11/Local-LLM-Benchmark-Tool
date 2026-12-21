@@ -19,6 +19,10 @@ line-length = 120
 target-version = "py312"
 cache-dir = ".ruff_cache"
 
+# Nur Python pruefen. Ruff 0.17 nimmt sonst auch `*.md` auf und formatiert
+# Python-Bloecke in der Doku; das ist hier kein Pruefziel.
+include = ["*.py", "*.pyi"]
+
 # Don't lint the Archiv, Bibliotheken, etc. folder (legacy code)
 extend-exclude = [
     ".bzr",

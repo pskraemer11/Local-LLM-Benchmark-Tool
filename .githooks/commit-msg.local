@@ -1,0 +1,17 @@
+#!/bin/sh
+# ---------------------------------------------------------------------------
+# commit-msg.local — projektlokales Gate fuer die Commit-Nachricht
+#
+# Diese Datei gehoert dem Projekt, nicht der Vorlage in
+# ~/.agents/references/githooks/. .githooks/commit-msg startet sie mit dem
+# vollstaendigen Pfad der Nachrichtendatei als erstem Argument; ihr Exitcode
+# blockiert den Commit.
+#
+# Die bestehende PowerShell-Pruefung ergaenzt den gemeinsamen Domain-Guard um
+# die Projektregeln (Betreffformat, 72 Zeichen, Secret-Muster, Privacy-Gate).
+# ---------------------------------------------------------------------------
+set -eu
+
+repo_root="$(git rev-parse --show-toplevel)"
+exec pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+  -File "$repo_root/.githooks/commit_msg.ps1" "$@"

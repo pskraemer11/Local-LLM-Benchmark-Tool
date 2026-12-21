@@ -43,7 +43,7 @@ if ($pytestExit -ne 0) {
 
 # The review gate runs all remaining checks; pytest was already run above with
 # the exact same interpreter and an isolated base directory.
-& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $gate -NoTranscript -NoArtifacts -SkipPytest
+& pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $gate -NoTranscript -NoArtifacts -SkipPytest -SafeSummary
 if ($LASTEXITCODE -ne 0) {
     Stop-Hook "Das vollstaendige Review-Gate ist fehlgeschlagen."
 }

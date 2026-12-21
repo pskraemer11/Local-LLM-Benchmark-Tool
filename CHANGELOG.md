@@ -6,6 +6,15 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Gemeinsame Hooks mit projektlokalen Gates (21.11.2026)
+
+- **hooks:** `.githooks/pre-commit`, `.githooks/commit-msg` und `.githooks/pre-push` sind jetzt byte-identische Kopien der Vorlage `~/.agents/references/githooks/`. Die Vorlage bringt die gemeinsame Secret- und Domain-Prüfung mit und ruft danach optionale `.local`-Dateien auf. `post-commit` bleibt projektlokal.
+- **hooks:** Neu `pre-commit.local` (startet `pre_commit.ps1`; gesourct, damit der Test-Gate-Abschnitt erhalten bleibt), `pre-push.local` (startet `pre_push.ps1` und reicht die Ref-Update-Zeilen aus stdin unverändert weiter) und `commit-msg.local` (gibt den Nachrichtenpfad an `commit_msg.ps1`).
+- **status:** `pre_commit.ps1` und `commit_msg.ps1` bleiben unverändert; `pre_push.ps1` ruft `pre_review_checks.ps1` jetzt mit `-SafeSummary` auf (siehe nächster Punkt); nach dem Kopieren der gemeinsamen Vorlage sind sie durch die `.local`-Adapter wieder an den aktiven Hook angebunden. Erhalten bleiben Privacy-Gate, Whitespace- und Dateityp-Prüfung, Secret-Muster, Ruff, py_compile, JSON/YAML-Prüfung, Registry-Prüfung, Betreffformat, 72-Zeichen-Grenze sowie die isolierte Pytest-Suite, `pre_review_checks.ps1` und der fokussierte Mypy-Lauf im Push.
+- **docs:** `.githooks/README.md` beschreibt die Schichtung. `GITHOOKS_TEST_GATE=0` betrifft nur `.githooks/test-gate.conf`, nicht die `.local`-Adapter.
+- **hooks:** `pre_review_checks.ps1` hat neu `-SafeSummary`; nur `.githooks/pre_push.ps1` setzt ihn. Die Registry-Validierung behält ihre blockierenden Fehler; der separate GGUF-Header-Abgleich bleibt informativ. Im Hook-Modus werden rohe Registry-/GGUF-Diagnosen und lokale Pfade unterdrückt, es erscheinen nur Status, Exitcodes und Zähler, und es bleibt kein detaillierter GGUF-Bericht zurück. Andere Pre-Push-Ausgaben bleiben unverändert; der manuelle Standardaufruf bleibt detailliert. `.githooks/README.md` dokumentiert die lokale Inventurprüfung.
+- **privacy:** `.gitignore` schließt `/data/model_registry.yaml` gezielt vom normalen Git-Tracking aus. Der lokale Push-Hook darf die Datei weiterhin lesen; `.gitignore` ist keine Lesesperre.
+
 ## lms-Aufloesung, Benchmark-Parallelitaet 3 und No-Op-Push-Fix (11.11.2026)
 
 - **fix:** `src/registry_tool.py` loest `lms.exe` explizit auf statt ueber den

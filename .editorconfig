@@ -1,0 +1,13 @@
+# Einheitliche Zeilenenden und Kodierung fuer alle Bearbeiter.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+# .gitattributes haelt Windows-Skripte auf CRLF. Ohne die Gegenregel schreibt
+# ein Editor sie mit LF, und Git meldet die Datei danach als geaendert.
+[*.ps1]
+end_of_line = crlf
+indent_size = 4
