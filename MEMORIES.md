@@ -2614,3 +2614,59 @@ Compaction-Blöcke werden hier fortlaufend hinten angehängt (Anlass-bezogen ode
 
 ## Important Context
 - Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.
+
+============== Compaction 21.12.2026 / 22:14 ================
+## Objective
+- **Current:** Bring-Schuld-Post-Commit-Hook entfernt (`.githooks/post-commit`,
+  `.githooks/post_commit_bump_submodule.ps1`), Doku nachgezogen (CHANGELOG,
+  `.githooks/README.md`, dieser Block); Commit auf `main` liegt, Push bleibt beim Nutzer.
+- **Completed davor:** Hook-Vereinheitlichungs-Commit `54551ed2` und CI-Vereinheitlichungs-
+  Commit `1e7d0b69` (Ruff/mypy aus `pyproject.toml`, neuer Linux-Job in `review.yml`);
+  Verifikation: Ruff 0 Befunde, mypy 0 Fehler, actionlint 0, pytest-Vollsuite 1685 bestanden,
+  9 uebersprungen.
+
+## Important Details
+- **Decisions (ADR-Check: bewusst und schwer umkehrbar — Entfernung eines Hooks mit
+  Historie):** Der Nachbarprozess „automatisierter Benchmark-Abgleich" hat sein Submodul
+  `external/benchmarks` am 17.12.2026 fuer die oeffentliche Veroeffentlichung bewusst aus
+  Index und Historie entfernt (ADR 0004 dort) und importiert die gemeinsame Identitaets- und
+  Inventarlogik nicht mehr; aktive Logik liegt dort in `automation/refresh_workbook.py`.
+  Damit ist die Bring-Schuld-Abhaengigkeit weg; der Nutzer entschied am 21.12.2026 fuer
+  „Option A" (Hook entfernen) statt Aufwand in einen Mechanismus zu stecken, der ins Leere
+  laeuft. Alternative „Hook reparieren und Submodul wiederherstellen" verworfen: das
+  Nachbarprojekt haette ein oeffentliches Submodul zurueckbekommen, das es bewusst entfernt
+  hat.
+- **Ursachenanalyse (Beobachtung, nicht Vermutung):** Seit 17.12. lief der Hook ins Leere:
+  `git rev-parse "HEAD:external/benchmarks"` gibt bei fehlendem Pfad den Ausdruck als Text
+  auf stdout zurueck statt leer zu scheitern; die Pruefung wurde getaeuscht, `git add`
+  scheiterte (Pfad ignoriert), und der Hook loggte trotzdem Erfolg
+  (`%LOCALAPPDATA%/OpenAI/Codex/benchmark-abgleich-submodule.log`). Vor dem 17.12.
+  funktionierten die Pointer-Bumps echt (03.11.–15.11. bis `27d9a82`).
+- Der Log-Ordner `%LOCALAPPDATA%/OpenAI/Codex/` bleibt als Artefakt unberuehrt; nur die
+  Hook-Quelle ist entfernt. Ruff/LF-Pruefung der Doku-Aenderungen: Markdown, kein Python-
+  Scope betroffen.
+
+## Work State
+### Completed
+- Hook-Dateien entfernt, README-Abschnitt auf „ehemalige Bring-Schuld" gekuerzt,
+  CHANGELOG-Eintrag, dieser Block; Commit erstellt.
+### Active
+- (keine)
+### Blocked
+- Push durch den Nutzer (6 wartende Commits auf `main`).
+
+## Next Move
+1. Nutzer pusht die wartenden Commits selbst.
+2. Nachbarprojekt (nur im Auftrag): stale Zeile in `automation/automation.toml` nennt das
+   Gitsubmodul noch als „einzige gueltige Implementierung" — widerspricht der
+   Betriebspolicy vom 17.12. dort; Nutzer fragen, ob bereinigt werden soll.
+
+## Relevant Files
+- `.githooks/post-commit`, `.githooks/post_commit_bump_submodule.ps1` (entfernt)
+- `.githooks/README.md`, `CHANGELOG.md`, `MEMORIES.md` (dieser Block)
+- `$HOME/Python-Projekte/automatisierter Benchmark-Abgleich/CHANGELOG.md` (Begründung 17.12.),
+  `.../automation/automation.toml` (stale Zeile), `.../automation/memory.md` (Betriebspolicy)
+- `%LOCALAPPDATA%/OpenAI/Codex/benchmark-abgleich-submodule.log` (Historienlog, bleibt liegen)
+
+## Important Context
+- Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.

@@ -32,8 +32,8 @@ The repository uses versioned Git hooks through `core.hooksPath=.githooks`.
 The extensionless files (`pre-commit`, `commit-msg`, `pre-push`) are
 byte-identical copies of the shared template in
 `~/.agents/references/githooks/`. Do not edit them here: changes belong in the
-template and are copied. `post-commit` is project-owned and stays here. The
-project rules hang off the shared entry points as `.local` adapters:
+template and are copied. The project rules hang off the shared entry
+points as `.local` adapters:
 
 | File               | Purpose                                                                                             |
 |--------------------|-----------------------------------------------------------------------------------------------------|
@@ -63,18 +63,11 @@ and explicit placeholders are allowed. CI runs the same history-aware check over
 each base-to-head range. Push checks inspect only commits newly reachable through
 the refs being pushed; they do not rewrite or audit already-published history.
 
-## Bring-Schuld zum Projekt "automatisierter Benchmark-Abgleich"
+## Ehemalige Bring-Schuld zum Projekt "automatisierter Benchmark-Abgleich"
 
-- `post-commit`: Nach jedem Commit auf `main` in diesem Repository wird der Submodul-Pointer im
-  Projekt `automatisierter Benchmark-Abgleich` (`external/benchmarks`) auf den neuen `main`-Stand
-  gehoben und dort committet. Das Verbraucherprojekt laedt die gemeinsame Identitaets- und
-  Inventarlogik (`src/model_identity.py`, `src/benchmark_config.py` und Nachbarn) in gepinnter Form
-  und muss nichts selbst nachziehen.
-- Der Hook ist nie blockierend: Fehler werden nach `%LOCALAPPDATA%\OpenAI\Codex\benchmark-abgleich-submodule.log`
-  protokolliert, der Commit laeuft weiter. Ohne Verbraucherprojekt, auf einem anderen Branch oder
-  bei bereits aktuellem Pointer passiert nichts.
-- Der Pfad zum Verbraucherprojekt ist ueber die Umgebungsvariable `BENCHMARK_ABGLEICH_REPO` anpassbar.
-- Hinweis: `data/model_registry.yaml` ist im Arbeitsbaum des Verbraucherprojekts weiterhin nicht
-  enthalten, weil die Datei konkrete Nutzerpfade enthaelt und damit vom Privacy-Gate nicht
-  versioniert werden darf. Der Code laedt sie optional zur Laufzeit; fuer `get_quant()` wirkt dann
-  der Quantisierungs-Fallback.
+Der `post-commit`-Hook, der nach jedem Commit auf `main` den Submodul-Pointer im
+Projekt "automatisierter Benchmark-Abgleich" (`external/benchmarks`) hob, wurde am
+21.12.2026 entfernt: Das Verbraucherprojekt hat sein Submodul am 17.12.2026 für die
+öffentliche Veröffentlichung bewusst aus Index und Historie entfernt (ADR 0004
+dort) und importiert die gemeinsame Identitaets- und Inventarlogik nicht mehr.
+Historische Details stehen in CHANGELOG.md und MEMORIES.md.

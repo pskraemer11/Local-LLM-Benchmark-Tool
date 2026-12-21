@@ -6,6 +6,12 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Bring-Schuld-Post-Commit-Hook entfernt (21.12.2026)
+
+- **hooks:** `.githooks/post-commit` und `.githooks/post_commit_bump_submodule.ps1` sind entfernt. Der Hook hob nach jedem Commit auf `main` den Submodul-Pointer im Projekt „automatisierter Benchmark-Abgleich" (`external/benchmarks`) — ein Mechanismus, der seit der bewussten Submodul-Entfernung im Verbraucherprojekt am 17.12.2026 (ADR 0004 dort) ins Leere lief: Der Pfad existiert dort nicht mehr im Index, `git rev-parse HEAD:external/benchmarks` gibt den Ausdruck als Text zurück statt leer zu scheitern, das nachfolgende `git add` scheitert, und der Hook protokolliete trotzdem Erfolg (Log unter `%LOCALAPPDATA%/OpenAI/Codex/benchmark-abgleich-submodule.log`).
+- **begruendung:** Das Verbraucherprojekt importiert die gemeinsame Identitaets- und Inventarlogik nicht mehr aus dem Submodul; die aktive Logik liegt dort in `automation/refresh_workbook.py`. Damit besteht die Bring-Schuld-Abhaengigkeit nicht mehr (Nutzerentscheidung „Option A", 21.12.2026).
+- **docs:** `.githooks/README.md` fuehrt den Hook nicht mehr als aktiven Bestandteil; ein kurzer Absatz erinnert an die Einstellung mit Verweis auf CHANGELOG und MEMORIES.
+
 ## CI-Vereinheitlichung: Ruff/mypy ohne Override-Flags, Linux-Job (21.12.2026)
 
 - **ci:** `ci.yml` und `review.yml` rufen Ruff jetzt als `ruff check .` ohne CLI-Override-Flags auf; Regelwahl und Ausschlüsse stammen allein aus `pyproject.toml` (Schließt die Lücke aus Projektstatus.md, 27.10.2026).
