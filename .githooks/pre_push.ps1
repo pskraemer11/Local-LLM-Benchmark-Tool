@@ -53,8 +53,7 @@ if ($LASTEXITCODE -ne 0) {
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
     Stop-Hook "Python ist fuer den fokussierten mypy-Check nicht verfuegbar."
 }
-& python -m mypy --ignore-missing-imports --no-strict-optional --follow-imports=silent --warn-return-any `
-    src/benchmark_config.py src/csv_writer.py
+& python -m mypy src/benchmark_config.py src/csv_writer.py
 if ($LASTEXITCODE -ne 0) {
     Stop-Hook "Der fokussierte mypy-Check ist fehlgeschlagen."
 }

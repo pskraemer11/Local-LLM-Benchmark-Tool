@@ -6,6 +6,13 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## CI-Vereinheitlichung: Ruff/mypy ohne Override-Flags, Linux-Job (21.12.2026)
+
+- **ci:** `ci.yml` und `review.yml` rufen Ruff jetzt als `ruff check .` ohne CLI-Override-Flags auf; Regelwahl und Ausschlüsse stammen allein aus `pyproject.toml` (Schließt die Lücke aus Projektstatus.md, 27.10.2026).
+- **ci:** Der fokussierte mypy-Release-Scope (`src/benchmark_config.py`, `src/csv_writer.py`) läuft in `ci.yml`, `review.yml` und `.githooks/pre_push.ps1` ohne die bisherigen Override-Flags; auch mypy liest seine Konfiguration allein aus `pyproject.toml`. Belegt: beide Dateien bestehen die strenge pyproject-Basis ohne Ausnahmen (0 Fehler, 21.12.2026); Per-Modul-Ausnahmen erwiesen sich als unnötig.
+- **ci:** Neuer Job `linux` in `review.yml` (ubuntu-latest) mit Ruff, fokussiertem mypy, `registry_tool.py validate --ci` und der Testsuite `tests/`; schließt die dokumentierte Lücke „kein Linux-Job in review.yml". Windows bleibt Pflichtplattform; die Python-Matrix bleibt bewusst bei 3.12 (Nutzerentscheidung 21.12.2026).
+- **verify:** `ruff check .` 0 Befunde; `mypy src/benchmark_config.py src/csv_writer.py` 0 Fehler ohne Flags.
+
 ## Gemeinsame Hooks mit projektlokalen Gates (21.11.2026)
 
 - **hooks:** `.githooks/pre-commit`, `.githooks/commit-msg` und `.githooks/pre-push` sind jetzt byte-identische Kopien der Vorlage `~/.agents/references/githooks/`. Die Vorlage bringt die gemeinsame Secret- und Domain-Prüfung mit und ruft danach optionale `.local`-Dateien auf. `post-commit` bleibt projektlokal.
