@@ -2670,3 +2670,66 @@ Compaction-Blöcke werden hier fortlaufend hinten angehängt (Anlass-bezogen ode
 
 ## Important Context
 - Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.
+
+=============== Memories 22.12.2026 / 21:27 ================
+## Objective
+- **Current:** Welle vom 21./22.12. abschliessen: Privacy-Gate-Fix, erste
+  Linux-CI-Funde und ship.ps1-Korrekturen sind versandt (PR #3 per Squash
+  gemergt); lokaler Commit `a2bb6415` (ausgerollte kanonische ship.ps1)
+  wartet auf Versand.
+- **Completed:** Privacy-Bereichslogik, Linux-CI-Fixes (casefold-Bug,
+  Gemma-Testbindung, SHA-Zeichen) und ship.ps1-Aenderungen — Details im
+  CHANGELOG (Abschnitte vom 22.12.2026).
+
+## Important Details
+- **Decisions:** (1) Privacy-Gate: ein neuer Zweig prueft nur Commits, die
+  auf keinem Remote liegen (`--not --remotes`, wie die Hook-Vorlage);
+  bereits veroeffentlichte Historie — 23 alte Commits mit privater
+  E-Mail-Domain bis zum Initial-Commit — wird nie umgeschrieben.
+  Ob die Adresse als „verbrannt" gilt, bleibt offene Nutzerentscheidung.
+  (2) Merge-Methode: Das Ruleset `main-2` (`required_linear_history`)
+  verbietet Merge-Commits auf main; die kanonische ship.ps1
+  (AI+IDE-Hints, Deploy per `deploy-ship.ps1`) versucht jetzt erst
+  `--merge` und faellt bei Ablehnung auf `--squash` zurueck — gilt fuer
+  alle Deploy-Ziele.
+- **Bug / Finding:** Erster Linux-CI-Lauf (PR #3): casefold-Bug im
+  Same-Root-Vergleich verwarf auf Linux die zweite mehrdeutige GGUF-Datei
+  still (falscher Sync); `test_gemma4_12b` ist lokale Integrationspruefung
+  (CI ohne maschinenlokale Registry ueberspringt); fehlendes Zeichen in
+  gepinnter setup-python-SHA (39 statt 40 Stellen) brach den review.yml-
+  Start ab. Ausfuehrlich im CHANGELOG.
+
+## ADR-Check
+- **ADR:** nein — keine Trigger-Bedingung: Der Privacy-Fix richtet nur die
+  bestehende Hook-Vorlage ein (leicht umkehrbar, aus Code/CHANGELOG
+  ableitbar); die Merge-Strategie ist Skript-Konvention, keine Architektur.
+
+## Work State
+### Completed
+- PR #3 gemergt (Squash `2d86852f`); Fixes s. CHANGELOG 22.12.2026.
+### Active
+- Versand des Commits `a2bb6415` (ausgerollte kanonische ship.ps1) per
+  ship.ps1 — Nutzer.
+### Blocked
+- (keine)
+
+## Next Move
+1. Nutzer startet ship.ps1 (dieser Block faehrt im selben Versand mit).
+2. Danach entscheiden: drei tote Workflows seit 27.11.2026 (`zizmor`,
+   `dependency-review`, `actionlint`: startup_failure auch auf main)
+   reparieren oder entfernen; offene Planungspunkte aus PLANUNG.md
+   priorisieren.
+3. Adress-Frage zu den alten Commits als eigene Entscheidung offen halten.
+
+## Relevant Files
+- `src/privacy_gate.py`, `.github/workflows/review.yml`,
+  `.github/workflows/ci.yml`: Bereichslogik (`--not --remotes`, merge-base).
+- `src/local_model_resolver.py`, `tests/test_prio2.py`,
+  `tests/test_local_model_resolver.py`: Linux-Funde (casefold, Gemma-Skip).
+- `scripts/ship.ps1`: Ausgabe-Zusammenfassung + adaptive Merge-Methode;
+  kanonisch in AI+IDE-Hints, Ausrollung nur per `deploy-ship.ps1` von dort.
+- `CHANGELOG.md`: Abschnitte 22.12.2026 (Was); dieser Block (Warum/Weiter).
+
+## Important Context
+- Veroeffentlichte Git-Historie wird nie umgeschrieben (Projektregel).
+- Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.
