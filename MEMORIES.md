@@ -2733,3 +2733,61 @@ Compaction-Blöcke werden hier fortlaufend hinten angehängt (Anlass-bezogen ode
 ## Important Context
 - Veroeffentlichte Git-Historie wird nie umgeschrieben (Projektregel).
 - Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.
+
+=============== Memories 22.12.2026 / 22:38 ================
+## Objective
+- **Current:** Trio-Reparatur ist versandt und laeuft (PR #5/#6 gemergt);
+  diese Runde haertet die Workflows nach (minimale Rechte,
+  Checkout ohne gespeicherte Zugangsdaten) und haelt den Befund fest.
+- **Completed:** 12 Sondenlaeufe auf Wegwerf-Zweig; actionlint und zizmor
+  laufen auf GitHub (actionlint gruen, zizmor beratend gruen),
+  dependency-review gestrichen. Details im CHANGELOG (Trio-Fix, 22.12.).
+
+## Important Details
+- **Decisions:** Ersatzwege statt Original-Aktionen, weil
+  docker-/zizmor-action-/dependency-review-Schritte in diesem Repo nicht
+  starten (probefest isoliert; Mechanik per API nicht einsehbar).
+  Dependency Review ersatzlos gestrichen — Dependabot/CodeQL sind aktiv.
+  Rechte-Bloecke nach dem wirkungslosen Bisektions-Schritt (PR #5) jetzt
+  minimal wiederhergestellt.
+- **Bug / Finding:** Ursache war je Datei ihr eigener Aktionsschritt —
+  nicht permissions, nicht Trigger-Form, nicht Job-ID = Name, nicht
+  Kennungsform (SHA/Tag) und nicht die Version (v4/v5 geprueft). Im
+  ersten Fix sass zusaetzlich ein Download-Namensfehler gegen die
+  Release-Checksums — per Nachkorrektur in PR #6 behoben.
+
+## ADR-Check
+- **ADR:** nein — keine Trigger-Bedingung: lokal begrenzter Befund,
+  Ersatzmuster aus den Sonden ableitbar, leicht umkehrbar.
+
+## Work State
+### Completed
+- PR #5/#6 gemergt; Trio laeuft bzw. gestrichen; Zizmor-Befunde
+  (25 Warnungen) im Haertungs-Commit dieser Runde adressiert.
+### Active
+- Versand des Haertungs-Commits per ship.ps1 (Nutzer).
+### Blocked
+- (keine)
+
+## Next Move
+1. Nutzer versendet per ship.ps1; danach Zizmor-Laeufe gegenpruefen
+   (Zielbild: keine oder nur Rest-Warnungen).
+2. Offene Planungspunkte aus PLANUNG.md priorisieren.
+3. Adress-Frage zu alten Commits bleibt eigene Nutzerentscheidung.
+
+## Relevant Files
+- `.github/workflows/actionlint.yml`: Release-Binaerdatei 1.7.12 +
+  Checksummenpruefung statt Docker-Schritt.
+- `.github/workflows/zizmor.yml`: pip-Paket `zizmor==1.33.1`, beratend.
+- `.github/workflows/dependency-review.yml`: geloescht (Aktion startet
+  in keiner Fassung).
+- `.github/workflows/ci.yml` / `review.yml`: nur Rechte-Block und
+  `persist-credentials: false` an den Checkout-Stellen.
+- `CHANGELOG.md` (22.12., Trio-Fix + Haertung): Was; dieser Block: Warum.
+
+## Important Context
+- Kanonische ship.ps1 liegt in AI+IDE-Hints; dort sind dieselben drei
+  Aktionen tot — Ersatzwege bei der Ausrollung von dort uebernehmen
+  (eigene Session, Prompt vorhanden).
+- Veroeffentlichte Git-Historie wird nie umgeschrieben (Projektregel).
+- Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.
