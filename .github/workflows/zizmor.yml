@@ -1,5 +1,7 @@
-# zizmor: static analysis for GitHub Actions. Advisory until every action is
-# pinned to a commit SHA (see PLANUNG.md); then remove continue-on-error.
+# zizmor: static analysis for GitHub Actions. Runs the version-pinned
+# pip package instead of zizmor-action, which does not start in this
+# repository (probe-proven 22.12.2026). Advisory (continue-on-error)
+# until the current findings are triaged; see PLANUNG.md.
 name: zizmor
 
 on:
@@ -15,10 +17,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install zizmor
+        run: python -m pip install zizmor==1.33.1
       - name: Run zizmor
         continue-on-error: true
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          advanced-security: false
-          annotations: true
-          min-severity: low
+        run: zizmor --format plain .github/workflows
