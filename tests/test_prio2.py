@@ -5,10 +5,12 @@
 - H2: Bootstrap-CI NumPy path matches pure-Python path
 - W1: _truncate_response default behavior
 """
+
 import os
 import sys
 import math
 import json
+import pytest
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -27,6 +29,20 @@ FAKE_QUANT_REG = {
     "lmstudio-community/deepseek-r1-distill-qwen-14b": {"reasoning": "thinking"},
     "moonshotai/kimi-k2-instruct": {"reasoning": "instruct"},
 }
+
+
+def _gemma4_12b_in_local_registry() -> bool:
+    """True, wenn die lokale Registry den Gemma-4-12B-QAT-Schluessel kennt.
+
+    ``test_gemma4_12b`` ist eine lokale Integrationspruefung des installierten
+    Gemma-4-12B-QAT: Das Flag kommt aus dem echten GGUF-Template, Registry und
+    GGUF sind maschinenlokal (data/model_registry.yaml ist gezielt gitignored).
+    Der CI-Runner kennt die Registry nicht und ueberspringt den Test sauber,
+    statt prinzipbedingt rot zu werden (22.12., erster Linux-CI-Lauf, PR #3).
+    """
+    from benchmark_config import _registry_entry
+
+    return _registry_entry("gemma-4-12b-it-qat@q4_k_xl") is not None
 
 
 class TestGetQuant:
@@ -114,10 +130,12 @@ class TestBootstrapCIPerfAndCorrectness:
     def test_numpy_matches_python_simple(self):
         # Compare NumPy and pure-Python paths on the same data + seed
         from consolidate_results import bootstrap_ci
+
         scores = [0.5, 0.6, 0.7, 0.8, 0.5, 0.6, 0.7, 0.8, 0.5, 0.6] * 5
         a = scores[:30]
         # Force pure-Python path
         import numpy as np
+
         np.random.seed(42)
         lo_np, hi_np = bootstrap_ci(a, n_resamples=2000, alpha=0.05)
         # Force NumPy path
@@ -128,8 +146,9 @@ class TestBootstrapCIPerfAndCorrectness:
 
     def test_paired_bootstrap_numpy_runs(self):
         from consolidate_results import paired_bootstrap_ci
+
         a = [0.5, 0.6, 0.7, 0.8, 0.5, 0.6, 0.7, 0.8, 0.5, 0.6] * 5
-        b = [x - 0.05 for x in a]   # a - b = 0.05 for all items
+        b = [x - 0.05 for x in a]  # a - b = 0.05 for all items
         mean_diff, lo, hi = paired_bootstrap_ci(a, b, n_resamples=2000, seed=42)
         # Mean diff should be approximately 0.05 (a is always higher than b)
         assert abs(mean_diff - 0.05) < 1e-5
@@ -141,6 +160,7 @@ class TestBootstrapCIPerfAndCorrectness:
 
     def test_bootstrap_nan_for_too_few(self):
         from consolidate_results import bootstrap_ci
+
         lo, hi = bootstrap_ci([0.5], n_resamples=100)
         assert math.isnan(lo) and math.isnan(hi)
 
@@ -148,6 +168,7 @@ class TestBootstrapCIPerfAndCorrectness:
 def _bootstrap_py(scores, n_resamples, alpha, seed):
     """Helper: pure-Python bootstrap to compare against NumPy path."""
     import random
+
     random.seed(seed)
     n = len(scores)
     means = [0.0] * n_resamples
@@ -220,9 +241,9 @@ class TestGetModelConfigLmsSource:
         # JSON-temperature/top_p zaehlen seit 2026-08-06 nicht mehr fuer
         # Benchmarks (ein Einzelwert kann keine Kategorie-Differenzierung
         # ausdruecken); ohne Registry-Zeile gelten die Kategorie-Defaults.
-        self._write_lms_config(tmp_path, "pub1", "fake-model-7b",
-                               {"llm.prediction.temperature": 0.5,
-                                "llm.prediction.topPSampling": 0.9})
+        self._write_lms_config(
+            tmp_path, "pub1", "fake-model-7b", {"llm.prediction.temperature": 0.5, "llm.prediction.topPSampling": 0.9}
+        )
         with patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path):
             cfg = get_model_config("pub1/fake-model-7b", category="coding")
         assert cfg["temperature"] == 0.6
@@ -230,54 +251,76 @@ class TestGetModelConfigLmsSource:
         assert cfg["_source"] == "category-default"
 
     def test_lms_config_matches_dir_with_gguf_suffix(self, tmp_path):
-        self._write_lms_config(tmp_path, "pub1", "fake-model-7b-GGUF",
-                               {"llm.prediction.temperature": 0.5})
+        self._write_lms_config(tmp_path, "pub1", "fake-model-7b-GGUF", {"llm.prediction.temperature": 0.5})
         with patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path):
             cfg = get_model_config("pub1/fake-model-7b", category="coding")
         assert cfg["temperature"] == 0.6
 
     def test_enable_thinking_from_config(self, tmp_path, monkeypatch):
-        self._write_lms_config(tmp_path, "pub1", "fake-model-7b",
-                               {"llm.prediction.reasoning.enableThinking": True})
+        self._write_lms_config(tmp_path, "pub1", "fake-model-7b", {"llm.prediction.reasoning.enableThinking": True})
         model = tmp_path / "pub1/fake-model-7b/model-Q6_K.gguf"
         model.write_bytes(b"GGUF fixture")
-        monkeypatch.setattr("benchmark_config._load_quant_registry", lambda: {
-            "pub1/fake-model-7b@q6_k": {"local": {
-                "model_path": str(model), "config_path": str(model) + ".json",
-            }},
-        })
+        monkeypatch.setattr(
+            "benchmark_config._load_quant_registry",
+            lambda: {
+                "pub1/fake-model-7b@q6_k": {
+                    "local": {
+                        "model_path": str(model),
+                        "config_path": str(model) + ".json",
+                    }
+                },
+            },
+        )
         with patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path):
             cfg = get_model_config("pub1/fake-model-7b@q6_k")
         assert cfg["enable_thinking"] is True
 
     def test_budget_tokens_enables_thinking(self, tmp_path, monkeypatch):
-        self._write_lms_config(tmp_path, "pub1", "fake-model-7b",
-                               {"llm.prediction.reasoning.budgetTokens":
-                                {"checked": True, "value": 2048}})
+        self._write_lms_config(
+            tmp_path,
+            "pub1",
+            "fake-model-7b",
+            {"llm.prediction.reasoning.budgetTokens": {"checked": True, "value": 2048}},
+        )
         model = tmp_path / "pub1/fake-model-7b/model-Q6_K.gguf"
         model.write_bytes(b"GGUF fixture")
-        monkeypatch.setattr("benchmark_config._load_quant_registry", lambda: {
-            "pub1/fake-model-7b@q6_k": {"local": {
-                "model_path": str(model), "config_path": str(model) + ".json",
-            }},
-        })
+        monkeypatch.setattr(
+            "benchmark_config._load_quant_registry",
+            lambda: {
+                "pub1/fake-model-7b@q6_k": {
+                    "local": {
+                        "model_path": str(model),
+                        "config_path": str(model) + ".json",
+                    }
+                },
+            },
+        )
         with patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path):
             cfg = get_model_config("pub1/fake-model-7b@q6_k")
         assert cfg["enable_thinking"] is True
 
     def test_budget_zero_uses_parsing_verdict(self, tmp_path):
-        self._write_lms_config(tmp_path, "pub1", "fake-model-7b",
-                               {"llm.prediction.reasoning.budgetTokens":
-                                {"checked": True, "value": 0},
-                                "llm.prediction.reasoning.parsing":
-                                {"enabled": False, "startString": "<think>", "endString": "</think>"}})
+        self._write_lms_config(
+            tmp_path,
+            "pub1",
+            "fake-model-7b",
+            {
+                "llm.prediction.reasoning.budgetTokens": {"checked": True, "value": 0},
+                "llm.prediction.reasoning.parsing": {
+                    "enabled": False,
+                    "startString": "<think>",
+                    "endString": "</think>",
+                },
+            },
+        )
         with patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path):
             cfg = get_model_config("pub1/fake-model-7b")
         assert cfg["enable_thinking"] is False
 
     def test_checked_wrapper_unwrapped(self, tmp_path):
-        self._write_lms_config(tmp_path, "pub1", "fake-model-7b",
-                               {"llm.prediction.topPSampling": {"checked": True, "value": 1}})
+        self._write_lms_config(
+            tmp_path, "pub1", "fake-model-7b", {"llm.prediction.topPSampling": {"checked": True, "value": 1}}
+        )
         with patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path):
             cfg = get_model_config("pub1/fake-model-7b")
         assert cfg["top_p"] == 0.95
@@ -286,8 +329,7 @@ class TestGetModelConfigLmsSource:
         # Frueher hob der Knowledge-Floor temp < 0.7 auf 0.7 an. Seit dem
         # Transparenz-Refactor gewinnt der GUI-Wert; seit 2026-08-06 gilt
         # fuer Benchmarks der Kategorie-Default (JSON-temp ignoriert).
-        self._write_lms_config(tmp_path, "pub1", "fake-model-7b",
-                               {"llm.prediction.temperature": 0.2})
+        self._write_lms_config(tmp_path, "pub1", "fake-model-7b", {"llm.prediction.temperature": 0.2})
         with patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path):
             cfg = get_model_config("pub1/fake-model-7b", category="knowledge")
         assert cfg["temperature"] == 0.6
@@ -295,8 +337,10 @@ class TestGetModelConfigLmsSource:
     def test_registry_no_longer_affects_thinking(self, tmp_path):
         # Registry ist nur noch Uebersicht: reasoning: thinking setzt
         # enable_thinking NICHT mehr in get_model_config (JSON-Config wins).
-        with patch("benchmark_config._load_quant_registry", return_value=FAKE_QUANT_REG), \
-             patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path / "empty"):
+        with (
+            patch("benchmark_config._load_quant_registry", return_value=FAKE_QUANT_REG),
+            patch("benchmark_config.LMS_CONFIG_ROOT", tmp_path / "empty"),
+        ):
             cfg = get_model_config("lmstudio-community/deepseek-r1-distill-qwen-14b")
         assert cfg["enable_thinking"] is False
         assert cfg["_source"] == "category-default"
@@ -333,17 +377,28 @@ class TestSupportsChatTemplateKwargs:
         # Gemma support must be proved by template content, not by its name.
         key = "fixture/gemma-4-19b-a4b-it-reap-i1@q4_k_m"
         (tmp_path / "gemma.jinja").write_text(
-            "{% if enable_thinking %}<|think|>{% endif %}", encoding="utf-8",
+            "{% if enable_thinking %}<|think|>{% endif %}",
+            encoding="utf-8",
         )
-        monkeypatch.setattr("benchmark_config._load_quant_registry", lambda: {
-            key: {"reasoning": "thinking"},
-        })
-        monkeypatch.setattr("benchmark_config._blueprint_features", lambda _key: {
-            "template": "gemma.jinja",
-        })
+        monkeypatch.setattr(
+            "benchmark_config._load_quant_registry",
+            lambda: {
+                key: {"reasoning": "thinking"},
+            },
+        )
+        monkeypatch.setattr(
+            "benchmark_config._blueprint_features",
+            lambda _key: {
+                "template": "gemma.jinja",
+            },
+        )
         monkeypatch.setattr("benchmark_config._TEMPLATE_ROOT", tmp_path)
         assert _supports_chat_template_kwargs("gemma-4-19b-a4b-it-reap-i1@q4_k_m") is True
 
+    @pytest.mark.skipif(
+        not _gemma4_12b_in_local_registry(),
+        reason="gemma-4-12b-it-qat@q4_k_xl nicht in lokaler Registry (maschinenlokal, gitignored)",
+    )
     def test_gemma4_12b(self):
         assert _supports_chat_template_kwargs("gemma-4-12b-it-qat@q4_k_xl") is True
 
