@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Trio-Reparatur: permissions-Block aus den drei toten Workflows entfernt (22.12.2026)
+
+- **fix(ci):** `zizmor.yml`, `dependency-review.yml` und `actionlint.yml` laufen seit ihrer Einführung (27.11.2026) mit `startup_failure` nach 0 Sekunden und erscheinen nie als PR-Checks. Gepinnte Aktions-Kennungen existieren (per GitHub-API geprüft), alle Workflow-Dateien parsen als YAML fehlerfrei, und GitHub legt zu Startfehlern keine Fehlermeldung über die API ab. Verdacht (Bisektion, nicht bewiesen): Alle drei Dateien tragen einen `permissions:`-Block am Dateianfang, die funktionierenden `ci.yml`/`review.yml` nicht. Der Block ist jetzt aus allen drei Dateien entfernt, sonst keine Änderung; ob sie damit anspringen, zeigt erst dieser Versand. Ohne Block gelten die Repo-Standard-Token-Rechte — nach erfolgreichem Start nur die jeweils benötigten Rechte minimal wieder ergänzen.
+
 ## ship.ps1: Ausgabe der unversionierten Dateien zusammengefasst (22.12.2026)
 
 - **fix(ship):** ersetzt die Einzelliste aller unversionierten Dateien (zuletzt 1532 Dateien, davon 1520 unter pytest/) durch Gesamtzahl + Zählung je oberstem Ordner; der `git status`-Block bleibt unverändert; Verhalten unverändert (Dateien bleiben unberührt, Ablauf/Prompt/Push gleich); geprüft per `-DryRun` ohne Push.
