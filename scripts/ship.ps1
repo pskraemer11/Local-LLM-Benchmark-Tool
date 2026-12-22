@@ -61,14 +61,21 @@ try {
     Invoke-Git @('status', '--short', '--branch') | Write-Host
 
     # Block only tracked changes. Untracked files (screenshots, review/)
-    # are left untouched and merely listed - they are not part of the
+    # are left untouched and merely counted - they are not part of the
     # commit, and the commit is what gets shipped here.
     $dirty = Invoke-Git @('status', '--porcelain', '--untracked-files=no')
     if ($dirty) { throw "Working tree is not clean:`n$dirty" }
     $untracked = Invoke-Git @('ls-files', '--others', '--exclude-standard')
     if ($untracked) {
-        Write-Host 'Note: untracked files are left untouched:'
-        $untracked -split "`n" | ForEach-Object { Write-Host "  $_" }
+        $untrackedPaths = @($untracked -split "`n" | Where-Object { $_ -ne '' })
+        Write-Host "Note: $($untrackedPaths.Count) untracked files are left untouched:"
+        $untrackedPaths |
+            Group-Object {
+                $top = ($_ -split '/')[0].Trim('"')
+                if ($_ -match '/') { "$top/" } else { $top }
+            } |
+            Sort-Object Count -Descending |
+            ForEach-Object { Write-Host "  $($_.Name): $($_.Count)" }
     }
 
     $current = Invoke-Git @('rev-parse', '--abbrev-ref', 'HEAD')

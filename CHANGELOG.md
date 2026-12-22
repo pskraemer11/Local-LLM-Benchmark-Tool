@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## ship.ps1: Ausgabe der unversionierten Dateien zusammengefasst (22.12.2026)
+
+- **fix(ship):** ersetzt die Einzelliste aller unversionierten Dateien (zuletzt 1532 Dateien, davon 1520 unter pytest/) durch Gesamtzahl + Zählung je oberstem Ordner; der `git status`-Block bleibt unverändert; Verhalten unverändert (Dateien bleiben unberührt, Ablauf/Prompt/Push gleich); geprüft per `-DryRun` ohne Push.
+
 ## Linux-CI: Fall-Bug im Same-Root-Vergleich behoben, Gemma-12B-Test lokal gebunden (22.12.2026)
 
 - **fix(resolver):** `src/local_model_resolver.py` faltet die Wurzelordner im Same-Root-Vergleich jetzt genauso klein wie die Dedup-Pfade selbst (`casefold`). Bisher verglich der Vergleich kleingeschriebene Pfade gegen unveraenderte Wurzelordner: Auf case-sensitiven Dateisystemen (Linux) schlug er fehl, sobald der Wurzelordner Grossbuchstaben enthaelt, und die zweite Datei einer mehrdeutigen Paarung wurde still verworfen — die Mehrdeutigkeit verschwand und `sync-from-gguf` band die falsche Datei ein (`n_layers 99→24` im ersten Linux-CI-Lauf zu PR #3, Runner-Workspace mit Grossbuchstaben; WSL-Gegenbeweis 22.12.). Auf Windows unauffaellig, weil Windows Pfade schreibungsunabhaengig vergleicht. Der Vergleich ist als `LocalModelResolver._under_same_root` extrahiert und mit Pure-POSIX-Pfaden plattformunabhaengig regressionstestbar; `test_ambiguous_physical_artifacts_do_not_sync` deckt den Fall zusaetzlich im Linux-Job ab.
