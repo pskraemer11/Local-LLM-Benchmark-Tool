@@ -131,6 +131,14 @@ def _outgoing_commits(updates: Sequence[tuple[str, str]]) -> list[str]:
         revisions = [local_sha]
         if remote_sha.strip("0"):
             revisions.append(f"^{remote_sha}")
+        else:
+            # New branch: the remote has no previous tip to subtract, so
+            # only commits that no remote-tracking ref already contains are
+            # outgoing — the same range the shared pre-push template uses
+            # (`--not --remotes`). Already published history is immutable by
+            # policy and must not block the push. Without any remote the
+            # scan keeps the full history (fail closed).
+            revisions.extend(("--not", "--remotes"))
         output = _git("rev-list", *revisions)
         commits.update(line.decode("ascii") for line in output.splitlines() if line)
     return sorted(commits)

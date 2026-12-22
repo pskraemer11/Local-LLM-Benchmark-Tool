@@ -45,7 +45,15 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python src/privacy_gate.py check-range "$BASE_SHA" "$HEAD_SHA"
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        # A new-branch push reports an all-zero "before" SHA; the scan range
+        # then starts at the fork point with the default branch instead of
+        # sweeping the entire (already published) history.
+        run: |
+          if [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            BASE_SHA=$(git merge-base "origin/$DEFAULT_BRANCH" "$HEAD_SHA")
+          fi
+          python src/privacy_gate.py check-range "$BASE_SHA" "$HEAD_SHA"
 
   test:
     name: Tests (Python ${{ matrix.python-version }})
@@ -105,11 +113,9 @@ jobs:
       - name: Install ruff
         run: pip install ruff
       - name: Run ruff
-        # Lenient settings: this is a research codebase, not a library.
-        # We catch E (errors) and F (pyflakes) but leave style to
-        # individual discretion via Ruff config in pyproject.toml.
-        run: |
-          ruff check --select E,F --ignore E501,F401,E402 .
+        # Single source: pyproject.toml holds the rule selection and
+        # exclusions; no CLI override flags (decision 21.12.2026).
+        run: ruff check .
 
   typecheck:
     name: Typecheck (mypy, focused)
@@ -123,13 +129,9 @@ jobs:
       - name: Install mypy
         run: pip install mypy types-requests types-PyYAML
       - name: Run mypy
-        run: |
-          mypy --ignore-missing-imports \
-               --no-strict-optional \
-               --follow-imports=silent \
-               --warn-return-any \
-               src/benchmark_config.py \
-               src/csv_writer.py
+        # Focused release scope; configuration (strict base, ignores)
+        # comes from pyproject.toml, no CLI override flags (21.12.2026).
+        run: mypy src/benchmark_config.py src/csv_writer.py
 
   summary:
     name: CI Summary

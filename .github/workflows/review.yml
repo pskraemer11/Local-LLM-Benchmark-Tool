@@ -19,7 +19,16 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python .\src\privacy_gate.py check-range "$env:BASE_SHA" "$env:HEAD_SHA"
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        # A new-branch push reports an all-zero "before" SHA; the scan range
+        # then starts at the fork point with the default branch instead of
+        # sweeping the entire (already published) history.
+        run: |
+          $base = "$env:BASE_SHA"
+          if ($base -match '^0+$') {
+            $base = (git merge-base "origin/$env:DEFAULT_BRANCH" "$env:HEAD_SHA")
+          }
+          python .\src\privacy_gate.py check-range "$base" "$env:HEAD_SHA"
 
   lint:
     runs-on: windows-2025
@@ -29,7 +38,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip ruff
-      - run: ruff check --select E,F --ignore E501,F401,E402 .
+      - run: ruff check .
 
   mypy:
     runs-on: windows-2025
@@ -40,12 +49,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install mypy types-requests types-PyYAML
       - run: |
-          python -m mypy --ignore-missing-imports `
-            --no-strict-optional `
-            --follow-imports=silent `
-            --warn-return-any `
-            src/benchmark_config.py `
-            src/csv_writer.py
+          python -m mypy src/benchmark_config.py src/csv_writer.py
 
   validate-registry:
     runs-on: windows-2025
@@ -74,3 +78,35 @@ jobs:
       # pyproject.toml disables pytest's workspace cache; each runner keeps
       # its own OS-managed numbered temp root.
       - run: python -m pytest tests/ -v --tb=short
+
+  # Linux companion (21.12.2026): closes the "no Linux job" gap from the
+  # project status. Windows stays the mandatory platform; this job provides
+  # early Debian/Linux compatibility evidence with the same checks.
+  linux:
+    name: Linux (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Lint (ruff)
+        run: |
+          python -m pip install ruff
+          ruff check .
+      - name: Typecheck (mypy, focused)
+        run: |
+          python -m pip install mypy types-requests types-PyYAML
+          python -m mypy src/benchmark_config.py src/csv_writer.py
+      - name: Validate registry (static CI mode)
+        run: |
+          python -m pip install ruamel.yaml psutil gguf
+          python src/registry_tool.py validate --ci
+      - name: Tests
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "lm-eval[api,math]" evalplus nvidia-ml-py3 psutil ruamel.yaml
+          python -m pip install pytest pytest-cov pytest-mock responses gguf
+          python -m pip install langdetect immutabledict "antlr4-python3-runtime==4.11" nltk
+          python -m pytest tests/ -v --tb=short

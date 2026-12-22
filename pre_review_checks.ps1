@@ -45,10 +45,16 @@
 .PARAMETER NoArtifacts
     Review-Artefakte nur temporaer erzeugen (fuer Pre-Push nach einem Commit).
 
+.PARAMETER SafeSummary
+    Nur Status, Exitcode und Zaehler ausgeben; keine rohen Validate-/GGUF-
+    Diagnosen und keine GGUF-Detaildatei mit lokalen Pfaden. Fuer den
+    pre-push-Hook; der Standardaufruf bleibt detailliert.
+
 .EXAMPLE
     .\pre_review_checks.ps1
     .\pre_review_checks.ps1 -SkipGguf -LogFile "C:\temp\gate.log"
     .\pre_review_checks.ps1 -NoTranscript -SkipGguf   # wie vom pre-push-Hook
+    .\pre_review_checks.ps1 -NoTranscript -NoArtifacts -SkipPytest -SafeSummary   # wie vom pre-push-Hook
 #>
 
 param (
@@ -57,7 +63,8 @@ param (
     [switch]$SkipGguf,
     [string]$LogFile = "pre_review_checks_$(Get-Date -Format 'yyyyMMdd_HHmmss').log",
     [switch]$NoTranscript,
-    [switch]$NoArtifacts
+    [switch]$NoArtifacts,
+    [switch]$SafeSummary
 )
 
 $ErrorActionPreference = "Stop"
@@ -90,6 +97,7 @@ if (-not (Test-Path -LiteralPath $artifactsDir)) {
     New-Item -ItemType Directory -Path $artifactsDir -Force | Out-Null
 }
 $env:BENCHMARK_REVIEW_ARTIFACTS_DIR = $artifactsDir
+$env:BENCHMARK_REVIEW_SAFE_SUMMARY = if ($SafeSummary) { "1" } else { "0" }
 
 if (-not $NoTranscript) {
     Start-Transcript -Path $LogFile -Append -Force
@@ -106,14 +114,39 @@ if ($SkipRepro) {
     Write-Host "  UEBERSPRUNGEN (-SkipRepro)" -ForegroundColor Yellow
 } else {
     $validateArgs = @("src\registry_tool.py", "validate", "--ci")
-    if (-not $NoArtifacts) { $validateArgs += "--repro" }
-    & python @validateArgs 2>&1 | Tee-Object -Variable validateOut | Out-Host
-    $validateExit = $LASTEXITCODE
-    if ($validateExit -ne 0) {
-        Write-Host "  [FEHLER] validate meldet Probleme (siehe oben)." -ForegroundColor Red
-        $blockingFails++
+    # SafeSummary schreibt kein detailliertes Repro-Artefakt; die
+    # Validierungsfehler selbst bleiben unveraendert.
+    if (-not $NoArtifacts -and -not $SafeSummary) { $validateArgs += "--repro" }
+    if ($SafeSummary) {
+        # Ausgabe abfangen, nur die Summenzeile aus registry_tool.py
+        # (blockierende Probleme / Hinweise) plus Exitcode zeigen. Rohe
+        # Diagnosezeilen koennen lokale Pfade enthalten und bleiben in der
+        # Variable, ohne auf die Konsole zu gelangen.
+        $validateCaptured = & python @validateArgs 2>&1
+        $validateExit = $LASTEXITCODE
+        $validateText = ""
+        if ($validateCaptured) {
+            $validateText = ($validateCaptured | ForEach-Object { "$_" }) -join "`n"
+        }
+        $validateSummary = [regex]::Match($validateText, 'Validierung:\s*(\d+) blockierende Probleme,\s*(\d+) Hinweise')
+        $validateColor = if ($validateExit -ne 0) { "Red" } else { "Green" }
+        if ($validateSummary.Success) {
+            Write-Host "  validate: Exit $validateExit, $($validateSummary.Groups[1].Value) blockierende Probleme, $($validateSummary.Groups[2].Value) Hinweise" -ForegroundColor $validateColor
+        } else {
+            Write-Host "  validate: Exit $validateExit (keine Detailausgabe im SafeSummary-Modus)" -ForegroundColor $validateColor
+        }
+        if ($validateExit -ne 0) {
+            $blockingFails++
+        }
     } else {
-        Write-Host "  validate: OK" -ForegroundColor Green
+        & python @validateArgs 2>&1 | Tee-Object -Variable validateOut | Out-Host
+        $validateExit = $LASTEXITCODE
+        if ($validateExit -ne 0) {
+            Write-Host "  [FEHLER] validate meldet Probleme (siehe oben)." -ForegroundColor Red
+            $blockingFails++
+        } else {
+            Write-Host "  validate: OK" -ForegroundColor Green
+        }
     }
 }
 
@@ -137,10 +170,20 @@ $content = Get-Content -LiteralPath $lintFile -Raw -Encoding utf8
 $content = "$header`n$content"
 Set-Content -LiteralPath $lintFile -Value $content -Encoding utf8
 if ($ruffExit -ne 0) {
-    Write-Host "  [FEHLER] ruff: $issueCount Probleme -> $lintFile" -ForegroundColor Red
+    if ($SafeSummary) {
+        Write-Host "  [FEHLER] ruff: $issueCount Probleme (Details unterdrueckt)" -ForegroundColor Red
+    }
+    else {
+        Write-Host "  [FEHLER] ruff: $issueCount Probleme -> $lintFile" -ForegroundColor Red
+    }
     $blockingFails++
 } else {
-    Write-Host "  ruff: OK (0 Probleme) -> $lintFile" -ForegroundColor Green
+    if ($SafeSummary) {
+        Write-Host "  ruff: OK (0 Probleme)" -ForegroundColor Green
+    }
+    else {
+        Write-Host "  ruff: OK (0 Probleme) -> $lintFile" -ForegroundColor Green
+    }
 }
 
 # ── 3. mypy (informativ) ──────────────────────────────────────────
@@ -227,23 +270,50 @@ if errors:
 else:
     lines.append("No deviations between registry and GGUF headers.")
 lines.append("")
-out.write_text("\n".join(lines), encoding="utf-8")
-print(f"\n[GGUF] Artifact written: {out}")
+safe_summary = os.environ.get("BENCHMARK_REVIEW_SAFE_SUMMARY", "") == "1"
+if not safe_summary:
+    out.write_text("\n".join(lines), encoding="utf-8")
+    print(f"\n[GGUF] Artifact written: {out}")
 print(f"[GGUF] {len(errors)} deviations, {len(hits)} entries checked.")
 '@
     $ggufScriptPath = Join-Path $env:TEMP "pre_review_gguf_check.py"
     Set-Content -LiteralPath $ggufScriptPath -Value $ggufScript -Encoding utf8
     try {
-        & python $ggufScriptPath 2>&1 | Tee-Object -Variable ggufOut | Out-Host
-        $ggufExit = $LASTEXITCODE
-        if ($ggufExit -ne 0) {
-            Write-Host "  [INFO] GGUF-Check nicht vollstaendig (Exit $ggufExit). Artefakt evtl. unvollstaendig." -ForegroundColor Yellow
-            $warnings++
+        if ($SafeSummary) {
+            # Nur die Summenzahlen aus der Ausgabe zeigen; rohe
+            # Diagnosezeilen und lokale Pfade bleiben in der Variable.
+            $ggufCaptured = & python $ggufScriptPath 2>&1
+            $ggufExit = $LASTEXITCODE
+            $ggufText = ""
+            if ($ggufCaptured) {
+                $ggufText = ($ggufCaptured | ForEach-Object { "$_" }) -join "`n"
+            }
+            $ggufSummary = [regex]::Match($ggufText, '\[GGUF\] (\d+) deviations, (\d+) entries checked\.')
+            $ggufColor = if ($ggufExit -ne 0) { "Yellow" } else { "Green" }
+            if ($ggufSummary.Success) {
+                Write-Host "  GGUF-Check: Exit $ggufExit, $($ggufSummary.Groups[1].Value) Abweichungen, $($ggufSummary.Groups[2].Value) Eintraege" -ForegroundColor $ggufColor
+            } else {
+                Write-Host "  GGUF-Check: Exit $ggufExit (keine Detailausgabe im SafeSummary-Modus)" -ForegroundColor $ggufColor
+            }
+            if ($ggufExit -ne 0) {
+                $warnings++
+            }
         } else {
-            Write-Host "  GGUF-Check: OK (Artefakt geschrieben)" -ForegroundColor Green
+            & python $ggufScriptPath 2>&1 | Tee-Object -Variable ggufOut | Out-Host
+            $ggufExit = $LASTEXITCODE
+            if ($ggufExit -ne 0) {
+                Write-Host "  [INFO] GGUF-Check nicht vollstaendig (Exit $ggufExit). Artefakt evtl. unvollstaendig." -ForegroundColor Yellow
+                $warnings++
+            } else {
+                Write-Host "  GGUF-Check: OK (Artefakt geschrieben)" -ForegroundColor Green
+            }
         }
     } catch {
-        Write-Host "  [INFO] GGUF-Check fehlgeschlagen: $_" -ForegroundColor Yellow
+        if ($SafeSummary) {
+            Write-Host "  [INFO] GGUF-Check fehlgeschlagen (keine Detailausgabe im SafeSummary-Modus)" -ForegroundColor Yellow
+        } else {
+            Write-Host "  [INFO] GGUF-Check fehlgeschlagen: $_" -ForegroundColor Yellow
+        }
         $warnings++
     } finally {
         Remove-Item -LiteralPath $ggufScriptPath -Force -ErrorAction SilentlyContinue

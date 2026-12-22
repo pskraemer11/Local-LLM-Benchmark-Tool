@@ -6,6 +6,45 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## ship.ps1: Ausgabe der unversionierten Dateien zusammengefasst (22.12.2026)
+
+- **fix(ship):** ersetzt die Einzelliste aller unversionierten Dateien (zuletzt 1532 Dateien, davon 1520 unter pytest/) durch Gesamtzahl + Zählung je oberstem Ordner; der `git status`-Block bleibt unverändert; Verhalten unverändert (Dateien bleiben unberührt, Ablauf/Prompt/Push gleich); geprüft per `-DryRun` ohne Push.
+- **fix(ship):** Zusammenführung per Squash statt Merge-Commit (`gh pr merge --squash`). Das Ruleset `main-2` verlangt geradlinige Historie (`required_linear_history`) und lehnte den Merge-Commit von PR #3 mit GraphQL-Fehler ab, obwohl alle Checks grün waren (PR blieb offen, `main` unverändert). Methode wie bei PR #2; Regeln unverändert; per `-DryRun` verifiziert (Schritte zeigen `--squash`).
+
+## Linux-CI: Fall-Bug im Same-Root-Vergleich behoben, Gemma-12B-Test lokal gebunden (22.12.2026)
+
+- **fix(resolver):** `src/local_model_resolver.py` faltet die Wurzelordner im Same-Root-Vergleich jetzt genauso klein wie die Dedup-Pfade selbst (`casefold`). Bisher verglich der Vergleich kleingeschriebene Pfade gegen unveraenderte Wurzelordner: Auf case-sensitiven Dateisystemen (Linux) schlug er fehl, sobald der Wurzelordner Grossbuchstaben enthaelt, und die zweite Datei einer mehrdeutigen Paarung wurde still verworfen — die Mehrdeutigkeit verschwand und `sync-from-gguf` band die falsche Datei ein (`n_layers 99→24` im ersten Linux-CI-Lauf zu PR #3, Runner-Workspace mit Grossbuchstaben; WSL-Gegenbeweis 22.12.). Auf Windows unauffaellig, weil Windows Pfade schreibungsunabhaengig vergleicht. Der Vergleich ist als `LocalModelResolver._under_same_root` extrahiert und mit Pure-POSIX-Pfaden plattformunabhaengig regressionstestbar; `test_ambiguous_physical_artifacts_do_not_sync` deckt den Fall zusaetzlich im Linux-Job ab.
+- **tests:** `test_gemma4_12b` ist eine lokale Integrationspruefung des installierten Gemma-4-12B-QAT (das Flag kommt aus dem echten GGUF-Template; Registry und GGUF sind maschinenlokal und gezielt gitignored) und konnte auf dem CI-Runner prinzipbedingt nie gruen werden. Er ueberspringt jetzt sauber, wenn die lokale Registry den Schluessel nicht kennt; lokal bleibt er unveraendert scharf (Nutzerentscheidung 22.12.). Verwandter hermetischer Pfad bleibt durch `test_gemma4` abgedeckt.
+- **fix(ci):** In review.yml fehlte im neuen linux-Job ein Zeichen in der gepinnten setup-python-Kennung (39 statt 40 Stellen); GitHub konnte die Aktion nicht aufloesen und brach den Workflow-Start mit startup_failure ab (erster Linux-/PR-Lauf zu PR #3, Run 50926024137); Kennung an die 9 anderen Stellen angeglichen; Beweis (Job startet) steht mit dem naechsten Versand aus.
+
+## Privacy-Bereichslogik: neue Zweighübe blockieren nicht mehr an alter Historie (22.12.2026)
+
+- **fix(privacy):** `privacy_gate.py` prüft bei einem Push eines **neuen** Zweigs (ohne bekannten vorherigen Stand) jetzt nur die Commits, die auf keinem Remote liegen (`--not --remotes`, wie die gemeinsame Hook-Vorlage) — statt der gesamten Historie. Bisher sperrte der Scan auch bereits veröffentlichte Commits: 23 alte, seit Langem auf GitHub öffentliche Commits bis zum Initial-Commit tragen eine private E-Mail-Domain aus der Zeit vor der Privacy-Regel und blockierten jeden Behelfszweig-Versand (reproduziert am 21.12.2026 am gescheiterten `welle-20261221-2353`-Push). Veröffentlichte Historie bleibt nach Projektregel unangetastet und künftig aus dem ausgehenden Bereich ausgeschlossen; ohne Remote bleibt der Scan vollständig (fail closed).
+- **fix(ci):** `review.yml` und `ci.yml` ersetzen die Null-Basis (`github.event.before` bei neuem Zweig) durch den Abzweigpunkt vom Standardzweig (`git merge-base`), damit der GitHub-Prüflauf denselben Sinnbereich prüft statt ins Leere zu laufen.
+- **tests:** Drei neue Regressionstests: neuer Zweig ignoriert veröffentlichte Historie, neuer Zweig prüft neue Commits weiterhin strikt, `check-range` mit Null-Basis respektiert veröffentlichte Historie. Privacy-Suite: 30 Tests grün.
+
+## Bring-Schuld-Post-Commit-Hook entfernt (21.12.2026)
+
+- **hooks:** `.githooks/post-commit` und `.githooks/post_commit_bump_submodule.ps1` sind entfernt. Der Hook hob nach jedem Commit auf `main` den Submodul-Pointer im Projekt „automatisierter Benchmark-Abgleich" (`external/benchmarks`) — ein Mechanismus, der seit der bewussten Submodul-Entfernung im Verbraucherprojekt am 17.12.2026 (ADR 0004 dort) ins Leere lief: Der Pfad existiert dort nicht mehr im Index, `git rev-parse HEAD:external/benchmarks` gibt den Ausdruck als Text zurück statt leer zu scheitern, das nachfolgende `git add` scheitert, und der Hook protokolliete trotzdem Erfolg (Log unter `%LOCALAPPDATA%/OpenAI/Codex/benchmark-abgleich-submodule.log`).
+- **begruendung:** Das Verbraucherprojekt importiert die gemeinsame Identitaets- und Inventarlogik nicht mehr aus dem Submodul; die aktive Logik liegt dort in `automation/refresh_workbook.py`. Damit besteht die Bring-Schuld-Abhaengigkeit nicht mehr (Nutzerentscheidung „Option A", 21.12.2026).
+- **docs:** `.githooks/README.md` fuehrt den Hook nicht mehr als aktiven Bestandteil; ein kurzer Absatz erinnert an die Einstellung mit Verweis auf CHANGELOG und MEMORIES.
+
+## CI-Vereinheitlichung: Ruff/mypy ohne Override-Flags, Linux-Job (21.12.2026)
+
+- **ci:** `ci.yml` und `review.yml` rufen Ruff jetzt als `ruff check .` ohne CLI-Override-Flags auf; Regelwahl und Ausschlüsse stammen allein aus `pyproject.toml` (Schließt die Lücke aus Projektstatus.md, 27.10.2026).
+- **ci:** Der fokussierte mypy-Release-Scope (`src/benchmark_config.py`, `src/csv_writer.py`) läuft in `ci.yml`, `review.yml` und `.githooks/pre_push.ps1` ohne die bisherigen Override-Flags; auch mypy liest seine Konfiguration allein aus `pyproject.toml`. Belegt: beide Dateien bestehen die strenge pyproject-Basis ohne Ausnahmen (0 Fehler, 21.12.2026); Per-Modul-Ausnahmen erwiesen sich als unnötig.
+- **ci:** Neuer Job `linux` in `review.yml` (ubuntu-latest) mit Ruff, fokussiertem mypy, `registry_tool.py validate --ci` und der Testsuite `tests/`; schließt die dokumentierte Lücke „kein Linux-Job in review.yml". Windows bleibt Pflichtplattform; die Python-Matrix bleibt bewusst bei 3.12 (Nutzerentscheidung 21.12.2026).
+- **verify:** `ruff check .` 0 Befunde; `mypy src/benchmark_config.py src/csv_writer.py` 0 Fehler ohne Flags.
+
+## Gemeinsame Hooks mit projektlokalen Gates (21.11.2026)
+
+- **hooks:** `.githooks/pre-commit`, `.githooks/commit-msg` und `.githooks/pre-push` sind jetzt byte-identische Kopien der Vorlage `~/.agents/references/githooks/`. Die Vorlage bringt die gemeinsame Secret- und Domain-Prüfung mit und ruft danach optionale `.local`-Dateien auf. `post-commit` bleibt projektlokal.
+- **hooks:** Neu `pre-commit.local` (startet `pre_commit.ps1`; gesourct, damit der Test-Gate-Abschnitt erhalten bleibt), `pre-push.local` (startet `pre_push.ps1` und reicht die Ref-Update-Zeilen aus stdin unverändert weiter) und `commit-msg.local` (gibt den Nachrichtenpfad an `commit_msg.ps1`).
+- **status:** `pre_commit.ps1` und `commit_msg.ps1` bleiben unverändert; `pre_push.ps1` ruft `pre_review_checks.ps1` jetzt mit `-SafeSummary` auf (siehe nächster Punkt); nach dem Kopieren der gemeinsamen Vorlage sind sie durch die `.local`-Adapter wieder an den aktiven Hook angebunden. Erhalten bleiben Privacy-Gate, Whitespace- und Dateityp-Prüfung, Secret-Muster, Ruff, py_compile, JSON/YAML-Prüfung, Registry-Prüfung, Betreffformat, 72-Zeichen-Grenze sowie die isolierte Pytest-Suite, `pre_review_checks.ps1` und der fokussierte Mypy-Lauf im Push.
+- **docs:** `.githooks/README.md` beschreibt die Schichtung. `GITHOOKS_TEST_GATE=0` betrifft nur `.githooks/test-gate.conf`, nicht die `.local`-Adapter.
+- **hooks:** `pre_review_checks.ps1` hat neu `-SafeSummary`; nur `.githooks/pre_push.ps1` setzt ihn. Die Registry-Validierung behält ihre blockierenden Fehler; der separate GGUF-Header-Abgleich bleibt informativ. Im Hook-Modus werden rohe Registry-/GGUF-Diagnosen und lokale Pfade unterdrückt, es erscheinen nur Status, Exitcodes und Zähler, und es bleibt kein detaillierter GGUF-Bericht zurück. Andere Pre-Push-Ausgaben bleiben unverändert; der manuelle Standardaufruf bleibt detailliert. `.githooks/README.md` dokumentiert die lokale Inventurprüfung.
+- **privacy:** `.gitignore` schließt `/data/model_registry.yaml` gezielt vom normalen Git-Tracking aus. Der lokale Push-Hook darf die Datei weiterhin lesen; `.gitignore` ist keine Lesesperre.
+
 ## lms-Aufloesung, Benchmark-Parallelitaet 3 und No-Op-Push-Fix (11.11.2026)
 
 - **fix:** `src/registry_tool.py` loest `lms.exe` explizit auf statt ueber den

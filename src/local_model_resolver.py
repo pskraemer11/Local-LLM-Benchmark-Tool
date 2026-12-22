@@ -8,9 +8,9 @@ continues to come from ``benchmark_config`` and canonical model matching from
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, cast
 
 from artifact_resolver import ArtifactResolver
@@ -84,6 +84,25 @@ class LocalModelResolver:
             return str(path.absolute()).casefold()
 
     @staticmethod
+    def _under_same_root(
+        existing_path: PurePath, canonical_path: PurePath, casefolded_roots: Sequence[PurePath]
+    ) -> bool:
+        """Whether two casefolded artifact paths share one scan root.
+
+        ``existing_path``/``canonical_path`` arrive casefolded (see
+        ``_canonical_path``), so the roots must be casefolded the same way:
+        comparing a casefolded path against an unfolded root fails on
+        case-sensitive filesystems (Linux) whenever a root contains
+        uppercase letters and silently dropped the second artifact of an
+        ambiguous pair (fixed 22.12.; first seen in the first Linux CI run,
+        whose workspace path contains uppercase letters). Pure paths keep
+        this comparison unit-testable on every platform.
+        """
+        return any(
+            existing_path.is_relative_to(root) and canonical_path.is_relative_to(root) for root in casefolded_roots
+        )
+
+    @staticmethod
     def _blacklisted(model_name: str) -> bool:
         return bool(is_blacklisted_model_name(model_name))
 
@@ -103,11 +122,7 @@ class LocalModelResolver:
         if len(parts) >= 4 and parts[0].casefold() == "hub" and parts[1].startswith("models--"):
             snapshot_index = 2
             repository_part = parts[1]
-        if (
-            repository_part
-            and snapshot_index is not None
-            and "--" in repository_part[len("models--") :]
-        ):
+        if repository_part and snapshot_index is not None and "--" in repository_part[len("models--") :]:
             repository = repository_part[len("models--") :]
             if parts[snapshot_index].casefold() == "snapshots":
                 publisher, model_name = repository.split("--", 1)
@@ -151,8 +166,7 @@ class LocalModelResolver:
                 key_publisher, key_model, key_quant = decompose_model_identity(key)
                 if (
                     key_publisher == publisher.casefold()
-                    and LocalModelResolver._normalize_quant(key_quant)
-                    == LocalModelResolver._normalize_quant(quant)
+                    and LocalModelResolver._normalize_quant(key_quant) == LocalModelResolver._normalize_quant(quant)
                     and normalize_model_name(key_model) == model_base
                 ):
                     suffix_matches.append(key)
@@ -205,8 +219,7 @@ class LocalModelResolver:
         path = Path(configured_path.strip())
         if not path.is_file() or path.suffix.casefold() != ".gguf":
             raise ModelResolutionError(
-                f"Persistierter lokaler GGUF-Binding-Pfad ist ungueltig: "
-                f"{registry_key} -> {path}"
+                f"Persistierter lokaler GGUF-Binding-Pfad ist ungueltig: {registry_key} -> {path}"
             )
         reference = self._model_base_id(path)
         quant = guess_quant_from_filename(path.name)
@@ -216,12 +229,15 @@ class LocalModelResolver:
         evidence = ArtifactIdentityEvidence.from_reference(path, reference, quant)
         if not evidence.is_complete or self._match_registry(reference, quant, registry) != registry_key:
             raise ModelResolutionError(
-                f"Persistierter lokaler GGUF-Binding-Pfad belegt die Identitaet nicht: "
-                f"{registry_key} -> {path}"
+                f"Persistierter lokaler GGUF-Binding-Pfad belegt die Identitaet nicht: {registry_key} -> {path}"
             )
         return LocalModelCandidate(
-            registry_key, path, quant, registry_key,
-            self._display_name(registry_key, quant, entry), evidence,
+            registry_key,
+            path,
+            quant,
+            registry_key,
+            self._display_name(registry_key, quant, entry),
+            evidence,
         )
 
     def candidates(self, registry_only: bool = False) -> list[LocalModelCandidate]:
@@ -233,6 +249,10 @@ class LocalModelResolver:
         registry = self._registry()
         by_path: dict[str, LocalModelCandidate] = {}
         by_identifier: dict[str, str] = {}
+        # The same-root probe below receives the casefolded dedup keys; fold
+        # the roots the same way so the probe works on case-sensitive
+        # filesystems (Linux) as well.
+        casefolded_roots = [PurePath(str(root.resolve()).casefold()) for root in existing_roots]
         resolver = ArtifactResolver()
         resolver.model_roots = self.model_roots
         paths = resolver.files()
@@ -265,9 +285,7 @@ class LocalModelResolver:
             # case-fold or otherwise rewrite an identifier that callers use
             # for diagnostics and compatibility.  Registry-backed candidates
             # still use their canonical Registry key.
-            model_identifier = registry_key or (
-                f"{model_base_id}@{quant.lower()}" if quant else model_base_id
-            )
+            model_identifier = registry_key or (f"{model_base_id}@{quant.lower()}" if quant else model_base_id)
             candidate = LocalModelCandidate(
                 model_identifier=model_identifier,
                 path=path,
@@ -282,11 +300,7 @@ class LocalModelResolver:
             if existing_path is not None and existing_path != canonical_path:
                 # Preserve root priority, but two different files in the same
                 # root are ambiguous evidence and must both reach IdentityLink.
-                same_root = any(
-                    Path(existing_path).is_relative_to(root.resolve())
-                    and Path(canonical_path).is_relative_to(root.resolve())
-                    for root in existing_roots
-                )
+                same_root = self._under_same_root(Path(existing_path), Path(canonical_path), casefolded_roots)
                 if not same_root:
                     continue
             existing = by_path.get(canonical_path)
@@ -328,9 +342,7 @@ class LocalModelResolver:
             "variants": [],
             "identifier": candidate.model_identifier,
             "params": "",
-            "publisher": candidate.model_identifier.split("/", 1)[0]
-            if "/" in candidate.model_identifier
-            else "",
+            "publisher": candidate.model_identifier.split("/", 1)[0] if "/" in candidate.model_identifier else "",
             "registry_key": candidate.registry_key,
             "model_path": str(candidate.path),
             "loaded": loaded,

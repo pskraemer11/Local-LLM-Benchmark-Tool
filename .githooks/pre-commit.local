@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# pre-commit.local — projektlokales Gate vor dem gemeinsamen Test-Gate
+#
+# Diese Datei gehoert dem Projekt, nicht der Vorlage in
+# ~/.agents/references/githooks/. .githooks/pre-commit sourct sie nach den
+# gemeinsamen Pruefungen und vor dem Test-Gate. Deshalb kein exec: ein exec
+# wuerde den Test-Gate-Abschnitt des gemeinsamen Hooks ueberspringen.
+#
+# Sie startet die zuvor gepflegte PowerShell-Pruefung des Projekts; deren
+# Exitcode blockiert den Commit.
+# ---------------------------------------------------------------------------
+_pcl_root="$(git rev-parse --show-toplevel)"
+if ! command -v pwsh >/dev/null 2>&1; then
+  echo "pre-commit.local: pwsh fehlt - .githooks/pre_commit.ps1 kann nicht laufen." >&2
+  return 1
+fi
+pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+  -File "$_pcl_root/.githooks/pre_commit.ps1"
+_pcl_rc=$?
+if [ "$_pcl_rc" -ne 0 ]; then
+  echo "pre-commit.local: .githooks/pre_commit.ps1 fehlgeschlagen (Exit-Code $_pcl_rc)." >&2
+  return 1
+fi
+return 0

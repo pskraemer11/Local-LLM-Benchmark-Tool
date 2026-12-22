@@ -1,0 +1,18 @@
+#!/bin/sh
+# ---------------------------------------------------------------------------
+# pre-push.local — projektlokales Gate nach den gemeinsamen Pruefungen
+#
+# Diese Datei gehoert dem Projekt, nicht der Vorlage in
+# ~/.agents/references/githooks/. .githooks/pre-push startet sie mit den
+# Ref-Update-Zeilen von Git als stdin und mit Remote-Name und Remote-URL als
+# Argumente. Ihr Exitcode blockiert den Push.
+#
+# Die bestehende PowerShell-Pruefung liest die Ref-Zeilen selbst aus stdin;
+# sie bekommt hier genau die Zeilen, die auch die gemeinsame Pruefung gesehen
+# hat. Eine doppelte Privacy-Pruefung ist beabsichtigt und schadet nicht.
+# ---------------------------------------------------------------------------
+set -eu
+
+repo_root="$(git rev-parse --show-toplevel)"
+exec pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass \
+  -File "$repo_root/.githooks/pre_push.ps1" "$@"
