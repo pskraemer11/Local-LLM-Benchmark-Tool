@@ -9,6 +9,7 @@ Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zue
 ## ship.ps1: Ausgabe der unversionierten Dateien zusammengefasst (22.12.2026)
 
 - **fix(ship):** ersetzt die Einzelliste aller unversionierten Dateien (zuletzt 1532 Dateien, davon 1520 unter pytest/) durch Gesamtzahl + Zählung je oberstem Ordner; der `git status`-Block bleibt unverändert; Verhalten unverändert (Dateien bleiben unberührt, Ablauf/Prompt/Push gleich); geprüft per `-DryRun` ohne Push.
+- **fix(ship):** Zusammenführung per Squash statt Merge-Commit (`gh pr merge --squash`). Das Ruleset `main-2` verlangt geradlinige Historie (`required_linear_history`) und lehnte den Merge-Commit von PR #3 mit GraphQL-Fehler ab, obwohl alle Checks grün waren (PR blieb offen, `main` unverändert). Methode wie bei PR #2; Regeln unverändert; per `-DryRun` verifiziert (Schritte zeigen `--squash`).
 
 ## Linux-CI: Fall-Bug im Same-Root-Vergleich behoben, Gemma-12B-Test lokal gebunden (22.12.2026)
 

@@ -104,7 +104,7 @@ try {
             "gh pr list --head $Branch --state open (reuse PR number, create one otherwise)",
             "gh pr checks <number> --watch --required",
             "gh pr checks <number> --json state,name (look for FAILURE)",
-            "gh pr merge <number> --merge --delete-branch",
+            "gh pr merge <number> --squash --delete-branch",
             "git switch $defaultBranch",
             "git pull --ff-only"
         )
@@ -118,7 +118,7 @@ try {
             "gh pr create --base $defaultBranch --head $Branch --fill (capture PR number from output URL; fallback: gh pr list lookup)",
             "gh pr checks <number> --watch --required",
             "gh pr checks <number> --json state,name (look for FAILURE)",
-            "gh pr merge <number> --merge --delete-branch",
+            "gh pr merge <number> --squash --delete-branch",
             "git switch $defaultBranch",
             "git pull --ff-only"
         )
@@ -242,7 +242,9 @@ try {
     # Capture the PR number before merging: after --delete-branch the
     # branch ref may be gone, and gh can then no longer resolve it.
     $prNumber = (& gh pr view --json number --jq '.number' | Out-String).Trim()
-    & gh pr merge $prNumber --merge --delete-branch
+    # Squash, not --merge: the main ruleset (required_linear_history)
+    # forbids merge commits on main.
+    & gh pr merge $prNumber --squash --delete-branch
     if ($LASTEXITCODE -ne 0) {
         # gh exits non-zero when the merge succeeded but the branch
         # cleanup failed - e.g. a local change blocked the switch to the
