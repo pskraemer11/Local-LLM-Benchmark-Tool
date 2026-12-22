@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Workflow-Härtung: minimale Rechte und Checkout ohne gespeicherte Zugangsdaten (22.12.2026)
+
+- **fix(ci):** Alle vier verbliebenen Workflows erhalten einen minimalen `permissions:`-Block (`contents: read`); alle zehn Checkout-Schritte ohne Einstellung zusätzlich `persist-credentials: false`. Anlass sind Zizmors Befunde aus dem ersten vollständigen Lauf nach PR #6 (25 Warnungen: `excessive-permissions` 15×, `artipacked` 10×). Der Rechte-Block war als Bisektions-Verdacht in PR #5 entfernt worden und hatte sich als wirkungslos erwiesen — jetzt gezielt minimal wieder eingesetzt. Keine Verhaltensänderung an Jobs oder Checks.
+
 ## Trio-Fix: tote Aktionen ersetzt, Dependency Review gestrichen (22.12.2026)
 
 - **fix(ci):** Ursachenanalyse per Sonden-Workflows auf einem Wegwerf-Zweig (22.12.2026, 12 Sonden): Jede der drei Dateien wurde von ihrem eigenen Aktionsschritt gekippt — `docker://`-Schritt (actionlint), `zizmorcore/zizmor-action` und `actions/dependency-review-action` starten in diesem Repo nicht (Startfehler nach 0 Sekunden, in jeder Kennungsform: SHA und Tag, Dependency Review auch in v4.9.0). Erste Schritte (checkout/setup-python) und reine `run:`-Schritte laufen dagegen normal. Der vorherige `permissions:`-Versuch (PR #5) war wirkungslos. Fixes: `actionlint.yml` lädt die gepinnte 1.7.12-Binärdatei vom Release und prüft sie gegen die Release-Checksums (Sonde lief erfolgreich); `zizmor.yml` nutzt das versiongepinnte pip-Paket `zizmor==1.33.1` beratend weiter (`continue-on-error`, Sonde lief und meldete echte Warnungen); `dependency-review.yml` ist gestrichen, weil die Aktion in keiner Fassung startet — die Schutzfunktion decken die ohnehin aktiven Dependabot-/CodeQL-Läufe ab. GitHub legt zu Startfehlern keine Fehlermeldung über die API ab; die Mechanik im Einzelnen bleibt ungeklärt, die Ersatzwege sind per Sonde belegt.
