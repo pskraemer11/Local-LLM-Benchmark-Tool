@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## A3/A4-Manifest-Builder (23.12.2026)
+
+- **feat(benchmark):** Neues `study_manifest.py` + CLI `prepare_study_manifest.py` frieren die Studienaufgaben reproduzierbar ein (Seed 42, Ausgabe nach `ergebnisse/`, gitignored; je zwei Läufe byte-identisch). A3: alle 12 CoderEval-IDs aus `ergebnisse/task_manifest.json` (Drift-Schutz per source_sha256) plus 18 DS1000-Aufgaben über den Variant-B-Auswahlvertrag (Broken-Task-Filter, dann stratifiziertes Subsample), je Aufgabe Route-Klasse (Worker vs. DS1000-Harness, Spiegel des `evaluate_code`-Dispatch) und Prompt-Hash. A4: je 5 Aufgaben aus DS1000, CoderEval, MATH-500, ARC-Challenge (positional doc:0..4, wie `run_lmeval --limit` es verifiziert) und Agentic. MATH-500 wählt stratifiziert nach Subject statt doc:0..N; da lm-eval `--limit` nur First-N kennt, bleibt die Auswahl manifest-only, die Durchsetzungslücke ist im Manifest dokumentiert. `comparison_manifest.select_custom_task_ids` delegiert an den extrahierten `select_custom_tasks` (rng-Sequenz unverändert).
+
 ## Sandbox-Aus-Modus und Request-Seed (23.12.2026)
 
 - **feat(benchmark):** `_run_sandbox` kennt einen Aus-Modus (Design A3, Nutzer 23.12.: Gerüst an/aus auf demselben Worker): `BENCHMARK_SANDBOX_MODE=off` zusammen mit dem Acknowledgment `BENCHMARK_SANDBOX_ACK=unprotected-execution` lässt denselben Workerprozess mit JSON-Protokoll, 30-s-Timeout und Temp-cwd laufen, aber ohne Windows Job Object und mit ererbter Umgebung. Warum doppelte Freigabe: Ein einzelnes vererbtes oder falsch gesetztes Variable darf die Prozess-/Memory-Limits nicht still abschalten. Secret-Marker-Variablen bleiben wie heute gestrippt, die erzwungenen PYTHON*-/Temp-Werte gelten in beiden Modi; `generation_limits.py` und der DS1000-Harness (`ds1000_official`) werden nicht geschaltet. Aktivierung wird einmal pro Prozess protokolliert.

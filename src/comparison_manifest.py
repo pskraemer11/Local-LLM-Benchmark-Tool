@@ -69,8 +69,12 @@ def _select_stratified_tasks(tasks: list[dict[str, Any]], sample_size: int, seed
     return selected
 
 
-def select_custom_task_ids(source: Path, sample_size: int, seed: int) -> list[str]:
-    """Reproduce the custom pipeline's DS1000 selection contract."""
+def select_custom_tasks(source: Path, sample_size: int, seed: int) -> list[dict[str, Any]]:
+    """Reproduce the custom pipeline's task selection (filter, then subsample).
+
+    Returns the selected task dicts (with ``_manifest_ordinal``) so manifest
+    builders can freeze IDs, routes and prompt hashes from one selection.
+    """
     tasks: list[dict[str, Any]] = []
     with source.open(encoding="utf-8") as handle:
         for ordinal, line in enumerate(handle):
@@ -87,7 +91,12 @@ def select_custom_task_ids(source: Path, sample_size: int, seed: int) -> list[st
         for task in tasks
         if not any(pattern in str(task.get("code_context", "")) for pattern in CUSTOM_BROKEN_PATTERNS)
     ]
-    selected = _select_stratified_tasks(tasks, sample_size, seed)
+    return _select_stratified_tasks(tasks, sample_size, seed)
+
+
+def select_custom_task_ids(source: Path, sample_size: int, seed: int) -> list[str]:
+    """Reproduce the custom pipeline's DS1000 selection contract."""
+    selected = select_custom_tasks(source, sample_size, seed)
     return [canonical_task_id(task, int(task["_manifest_ordinal"])) for task in selected]
 
 
