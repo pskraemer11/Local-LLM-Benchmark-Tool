@@ -1,13 +1,13 @@
 # Static check of the workflow files themselves.
 #
-# The project tests do not cover .github/workflows: a file can parse as YAML
-# and still fail on GitHub, e.g. when a function like hashFiles is used where
-# the context table forbids it (jobs.<job_id>.if). actionlint checks exactly
-# those expression contexts, action inputs and runner labels. The pinned
-# Docker image ships shellcheck and pyflakes, so the run: blocks are checked
-# too. The binary comes from the pinned 1.7.12 release and is verified
-# against the release checksums file — a docker:// step does not start
-# in this repository (probe-proven 22.12.2026). Bump deliberately.
+# The project tests do not cover .github/workflows: a file can parse as YAML and
+# still fail on GitHub, for example when a function such as hashFiles appears
+# where the context table forbids it (jobs.<job_id>.if). actionlint checks those
+# expression contexts, action inputs and runner labels. The pinned Docker image
+# ships shellcheck and pyflakes, so run: blocks are checked as well.
+#
+# 1.7.12 is the current release and matches the local installation; bump it
+# deliberately, not as a side effect.
 name: actionlint
 
 on:
@@ -24,11 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install actionlint binary
-        run: |
-          curl -fsSL -O https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
-          curl -fsSL -o actionlint_checksums.txt https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_checksums.txt
-          grep 'linux_amd64.tar.gz$' actionlint_checksums.txt | sha256sum -c -
-          tar -xzf actionlint_1.7.12_linux_amd64.tar.gz actionlint
       - name: Check workflow files
-        run: ./actionlint -color
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color

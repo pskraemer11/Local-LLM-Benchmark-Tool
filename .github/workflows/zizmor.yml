@@ -1,7 +1,5 @@
-# zizmor: static analysis for GitHub Actions. Runs the version-pinned
-# pip package instead of zizmor-action, which does not start in this
-# repository (probe-proven 22.12.2026). Advisory (continue-on-error)
-# until the current findings are triaged; see PLANUNG.md.
+# zizmor: static analysis for GitHub Actions. All actions are pinned to commit
+# SHAs; findings block the check.
 name: zizmor
 
 on:
@@ -11,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   zizmor:
@@ -20,8 +19,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install zizmor
-        run: python -m pip install zizmor==1.33.1
       - name: Run zizmor
-        continue-on-error: true
-        run: zizmor --format plain .github/workflows
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+          min-severity: low
