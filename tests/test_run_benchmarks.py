@@ -148,7 +148,11 @@ def test_launcher_unloads_model_when_manifest_execution_fails(monkeypatch):
     monkeypatch.setattr(rb, "_start_proxy_if_needed", lambda *_args: None)
     monkeypatch.setattr(rb, "_check_registry_for_model", lambda *_args: False)
     monkeypatch.setattr(rb, "_load_model", lambda *_args: "publisher/model@q4_k_m")
-    monkeypatch.setattr(rb, "_run_benchmarks_for_model", lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("manifest mismatch")))
+    monkeypatch.setattr(
+        rb,
+        "_run_benchmarks_for_model",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("manifest mismatch")),
+    )
     stop_proxy = MagicMock()
     unload = MagicMock(return_value=True)
     monkeypatch.setattr(rb, "_stop_lmeval_proxy", stop_proxy)
@@ -170,8 +174,7 @@ def _patch_gpt_oss_registry(mocker):
         "reasoning": "thinking",
         "sampling_source": "web-research",
         "sampling": {
-            category: {"temperature": 1.0, "top_p": 1.0}
-            for category in ("coding", "knowledge", "agentic", "math")
+            category: {"temperature": 1.0, "top_p": 1.0} for category in ("coding", "knowledge", "agentic", "math")
         },
     }
     # Give this request its own exact publisher/quant fixture. A newly
@@ -503,13 +506,25 @@ class TestLmevalParams:
         # The Registry `sampling` block keeps the research history but no
         # longer decides the runtime parameters. The class policy does.
         import benchmark_config as bc
-        mocker.patch.object(bc, "_load_quant_registry", return_value={
-            "unsloth/phi-4@q5_k_m": {"sampling": {"coding": {"temperature": 1.0, "top_p": 1.0}}},
-            "unsloth/gpt-oss-20b@mxfp4": {"sampling": {"coding": {"temperature": 1.0, "top_p": 1.0}}},
-            "unsloth/qwen3-coder-30b-a3b-instruct@q3_k_s": {"sampling": {"coding": {
-                "temperature": 0.7, "top_p": 0.8, "top_k": 20, "repetition_penalty": 1.05,
-            }}},
-        })
+
+        mocker.patch.object(
+            bc,
+            "_load_quant_registry",
+            return_value={
+                "unsloth/phi-4@q5_k_m": {"sampling": {"coding": {"temperature": 1.0, "top_p": 1.0}}},
+                "unsloth/gpt-oss-20b@mxfp4": {"sampling": {"coding": {"temperature": 1.0, "top_p": 1.0}}},
+                "unsloth/qwen3-coder-30b-a3b-instruct@q3_k_s": {
+                    "sampling": {
+                        "coding": {
+                            "temperature": 0.7,
+                            "top_p": 0.8,
+                            "top_k": 20,
+                            "repetition_penalty": 1.05,
+                        }
+                    }
+                },
+            },
+        )
         for model in (
             "unsloth/phi-4",
             "unsloth/gpt-oss-20b",
@@ -579,10 +594,12 @@ class TestLmevalParams:
 
         model_path = tmp_path / "pub1" / "fake-model-7b" / "model-Q6_K.gguf"
         model_path.write_bytes(b"GGUF fixture")
-        registry = {"pub1/fake-model-7b@q6_k": {
-            "architecture_family": "qwen3",
-            "local": {"model_path": str(model_path), "config_path": str(model_path) + ".json"},
-        }}
+        registry = {
+            "pub1/fake-model-7b@q6_k": {
+                "architecture_family": "qwen3",
+                "local": {"model_path": str(model_path), "config_path": str(model_path) + ".json"},
+            }
+        }
         mocker.patch.object(bc, "_load_quant_registry", return_value=registry)
         with patch.object(bc, "LMS_CONFIG_ROOT", tmp_path):
             params = _get_evaluation_parameters("pub1/fake-model-7b@q6_k", "coding")
@@ -610,10 +627,12 @@ class TestLmevalParams:
 
         model_path = tmp_path / "pub1" / "fake-model-7b" / "model-Q6_K.gguf"
         model_path.write_bytes(b"GGUF fixture")
-        registry = {"pub1/fake-model-7b@q6_k": {
-            "architecture_family": "qwen3",
-            "local": {"model_path": str(model_path), "config_path": str(model_path) + ".json"},
-        }}
+        registry = {
+            "pub1/fake-model-7b@q6_k": {
+                "architecture_family": "qwen3",
+                "local": {"model_path": str(model_path), "config_path": str(model_path) + ".json"},
+            }
+        }
         (tmp_path / "fixture.jinja").write_text("{% if enable_thinking %}think{% endif %}", encoding="utf-8")
         mocker.patch.object(bc, "_blueprint_features", return_value={"template": "fixture.jinja"})
         mocker.patch.object(bc, "_TEMPLATE_ROOT", tmp_path)
@@ -714,6 +733,41 @@ class TestBuildLmevalCmd:
             cmd = _build_lmeval_cmd("plain-7b", "p", "task", 1, "/o")
         assert "--gen_kwargs" not in cmd
 
+    def test_samples_replaces_limit_with_sorted_indices(self, tmp_path):
+        cmd = _build_lmeval_cmd(
+            "plain-7b",
+            "p",
+            "task",
+            None,
+            str(tmp_path / "out"),
+            samples={"task": [115, 199, 334, 149, 18]},
+        )
+        assert "--limit" not in cmd
+        idx = cmd.index("--samples")
+        # lm-eval walks the sampled docs in ascending dataset order and
+        # recovers the logged doc_id via indices[position] (lm_eval
+        # evaluator.py), so the launcher sorts the selection ascending for
+        # the logged doc_id values to be the frozen ordinals.
+        assert json.loads(cmd[idx + 1]) == {"task": [18, 115, 149, 199, 334]}
+
+    def test_samples_and_limit_are_mutually_exclusive(self, tmp_path):
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            _build_lmeval_cmd("plain-7b", "p", "task", 5, str(tmp_path / "out"), samples={"task": [1, 2]})
+
+    def test_samples_for_other_task_keep_the_limit_path(self, tmp_path):
+        cmd = _build_lmeval_cmd("plain-7b", "p", "task", 5, str(tmp_path / "out"), samples={"other": [1]})
+        assert cmd[cmd.index("--limit") + 1] == "5"
+        assert "--samples" not in cmd
+
+    def test_samples_rejects_empty_duplicate_negative_or_non_int_indices(self, tmp_path):
+        for indices in ([], [0, 0], [-1], ["1"]):
+            with pytest.raises(ValueError, match="--samples"):
+                _build_lmeval_cmd("plain-7b", "p", "task", None, str(tmp_path / "out"), samples={"task": indices})
+
+    def test_neither_limit_nor_samples_fails_closed(self, tmp_path):
+        with pytest.raises(ValueError, match="neither"):
+            _build_lmeval_cmd("plain-7b", "p", "task", None, str(tmp_path / "out"))
+
 
 # ======================================================================
 # _parse_subset_score
@@ -791,9 +845,10 @@ class TestEnsureModelStillLoaded:
         }
         verified = {"model_identifier": self.identity, "identifier": "new-instance"}
         with patch.object(rb, "get_current_loaded_model", side_effect=[loaded, verified]):
-            with patch.object(rb, "unload_all", return_value=True), patch.object(
-                rb, "load_model", return_value=(True, "new-instance")
-            ) as ld:
+            with (
+                patch.object(rb, "unload_all", return_value=True),
+                patch.object(rb, "load_model", return_value=(True, "new-instance")) as ld,
+            ):
                 with patch.object(rb, "is_model_ready", return_value=True) as w:
                     _ensure_model_still_loaded(self.identity, self.identity)
                     ld.assert_called_once()
@@ -1073,6 +1128,97 @@ def test_lmeval_manifest_ids_are_verified_from_fresh_sample_log(tmp_path):
         _verify_lmeval_sample_log(str(tmp_path), task_name, ["doc:1", "doc:0"])
 
 
+def test_lmeval_sample_log_samples_binding_is_order_insensitive(tmp_path):
+    # lm-eval's doc_iterator walks the sampled docs in ascending dataset
+    # order regardless of the order the indices were passed, so the samples
+    # mode compares the logged ids as a multiset instead of binding the
+    # manifest's selection order.
+    task_name = "minerva_math500"
+    sample_log = tmp_path / f"samples_{task_name}_2026-12-23.jsonl"
+    sample_log.write_text(
+        "".join(json.dumps({"doc_id": doc_id, "resps": []}) + "\n" for doc_id in (149, 18, 334, 199, 115)),
+        encoding="utf-8",
+    )
+    expected = ["doc:115", "doc:199", "doc:334", "doc:149", "doc:18"]
+
+    actual = _verify_lmeval_sample_log(str(tmp_path), task_name, expected, ordered=False)
+
+    assert sorted(actual) == sorted(expected)
+    with pytest.raises(ValueError, match="differ from comparison manifest"):
+        _verify_lmeval_sample_log(str(tmp_path), task_name, expected[:4], ordered=False)
+    with pytest.raises(ValueError, match="differ from comparison manifest"):
+        # Duplicate doc:115 in the expected set is a multiset mismatch.
+        _verify_lmeval_sample_log(str(tmp_path), task_name, [*expected[:4], "doc:115"], ordered=False)
+
+
+def test_run_lmeval_samples_drive_frozen_ordinals(monkeypatch, tmp_path):
+    monkeypatch.setattr(rb, "RESULTS_DIR", str(tmp_path))
+    task_name = "minerva_math500"
+    manifest_ids = ["doc:115", "doc:199", "doc:334", "doc:149", "doc:18"]
+    fake_proc = MagicMock()
+    fake_proc.returncode = 0
+    fake_proc.stdout = io.StringIO("")
+    fake_proc.stderr = io.StringIO("")
+
+    def _fake_popen(cmd: list[str], *args: object, **kwargs: object) -> MagicMock:
+        output_dir = cmd[cmd.index("--output_path") + 1]
+        os.makedirs(output_dir, exist_ok=True)
+        log_path = os.path.join(output_dir, f"samples_{task_name}_2026-12-23.jsonl")
+        with open(log_path, "w", encoding="utf-8") as handle:
+            # lm-eval logs the driven docs in ascending dataset order, not
+            # in the manifest's selection order.
+            for doc_id in (18, 115, 149, 199, 334):
+                handle.write(json.dumps({"doc_id": doc_id, "resps": []}) + "\n")
+        return fake_proc
+
+    with patch.object(rb.subprocess, "Popen", side_effect=_fake_popen) as popen:
+        result = rb.run_lmeval(
+            {"key": "math-model", "display": "Math Model"},
+            {"key": "math500", "name": "MATH-500", "category": "math", "task": task_name},
+            limit=None,
+            selected_doc_ids=manifest_ids,
+            samples={task_name: [115, 199, 334, 149, 18]},
+        )
+
+    command = popen.call_args.args[0]
+    assert "--limit" not in command
+    samples_index = command.index("--samples")
+    assert json.loads(command[samples_index + 1]) == {task_name: [18, 115, 149, 199, 334]}
+    # The binding reports the ids in log order; the manifest's selection
+    # order stays free because lm-eval re-orders the driven docs itself.
+    assert result["selected_ids"] == ["doc:18", "doc:115", "doc:149", "doc:199", "doc:334"]
+
+
+def test_run_lmeval_samples_fail_closed_on_foreign_doc_id(monkeypatch, tmp_path):
+    monkeypatch.setattr(rb, "RESULTS_DIR", str(tmp_path))
+    task_name = "minerva_math500"
+    manifest_ids = ["doc:115", "doc:199", "doc:334", "doc:149", "doc:18"]
+    fake_proc = MagicMock()
+    fake_proc.returncode = 0
+    fake_proc.stdout = io.StringIO("")
+    fake_proc.stderr = io.StringIO("")
+
+    def _fake_popen(cmd: list[str], *args: object, **kwargs: object) -> MagicMock:
+        output_dir = cmd[cmd.index("--output_path") + 1]
+        os.makedirs(output_dir, exist_ok=True)
+        log_path = os.path.join(output_dir, f"samples_{task_name}_2026-12-23.jsonl")
+        with open(log_path, "w", encoding="utf-8") as handle:
+            # doc:334 never ran; doc:999 is foreign.
+            for doc_id in (18, 115, 149, 199, 999):
+                handle.write(json.dumps({"doc_id": doc_id, "resps": []}) + "\n")
+        return fake_proc
+
+    with patch.object(rb.subprocess, "Popen", side_effect=_fake_popen):
+        with pytest.raises(ValueError, match="differ from comparison manifest"):
+            rb.run_lmeval(
+                {"key": "math-model", "display": "Math Model"},
+                {"key": "math500", "name": "MATH-500", "category": "math", "task": task_name},
+                limit=None,
+                selected_doc_ids=manifest_ids,
+                samples={task_name: [115, 199, 334, 149, 18]},
+            )
+
+
 # ======================================================================
 # Single-Instance Lock (Fix 2026-07-31: parallele Launcher)
 # ======================================================================
@@ -1260,9 +1406,14 @@ class TestCheckRegistryForModel:
         reg, norm = self._registry(blueprint="default_chat")
         with (
             patch.object(rb, "_load_registry_for_context", return_value=(reg, norm)),
-            patch("registry_tool._load_blueprints", return_value={"default_chat": {
-                "template": "google_gemma-4-26B-A4B-it_chat_template.jinja",
-            }}),
+            patch(
+                "registry_tool._load_blueprints",
+                return_value={
+                    "default_chat": {
+                        "template": "google_gemma-4-26B-A4B-it_chat_template.jinja",
+                    }
+                },
+            ),
             patch("registry_tool.TEMPLATE_DIR", tmp_path),
         ):
             (tmp_path / "google_gemma-4-26B-A4B-it_chat_template.jinja").write_text("{{ x }}", encoding="utf-8")

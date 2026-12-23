@@ -37,11 +37,11 @@ AGENTIC_CONFIG_SOURCE = "src/benchmark_config.py"
 ROUTE_WORKER = "worker"
 ROUTE_DS1000_HARNESS = "ds1000_harness"
 MATH500_ENFORCEMENT = (
-    "manifest-only (launcher pending --samples plumbing): the repo's run_lmeval wiring "
-    "passes only --limit (src/run_benchmarks.py:1619 and :968), which truncates to "
-    "doc:0..N-1; lm-eval 0.4.13 offers --samples/-E and simple_evaluate(samples=...), "
-    "but the launcher has no --samples plumbing yet, so the frozen ordinals are not "
-    "drivable by a run today"
+    "launcher-driven via lm-eval --samples: run_benchmarks.run_lmeval/_build_lmeval_cmd "
+    "pass the frozen ordinals as the task's --samples mapping (mutually exclusive with "
+    "--limit) and sort them ascending, because lm-eval walks the sampled docs in dataset "
+    "order and recovers the logged doc_id via indices[position]; the run then verifies "
+    "the logged doc_id values against this entry's docs as a multiset"
 )
 
 
@@ -149,17 +149,14 @@ def build_custom_entries(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def select_math500_ordinals(docs: list[dict[str, Any]], sample_size: int, seed: int) -> list[int]:
     """Select MATH-500 document ordinals, stratified by subject metadata.
 
-    The repo's run_lmeval wiring passes only ``--limit``
-    (src/run_benchmarks.py:1619/:968), which truncates to doc:0..N-1; lm-eval
-    0.4.13 itself offers ``--samples``/``-E`` and
-    ``simple_evaluate(samples=...)``, but the launcher has no ``--samples``
-    plumbing yet, so a subject-stratified subset can be frozen here while the
-    frozen ordinals are not drivable by a run today; that gap is why the
-    manifest stores the ordinals instead of a limit. Subjects are heavily
-    imbalanced (Algebra 124 ... Counting & Probability 38), so a first-N slice
-    would cover only the dataset's early ordering; the repo's shared selection
-    contract (custom_benchmark.subsample_tasks, mirrored by
-    comparison_manifest._select_stratified_tasks) keeps every subject
+    The launcher drives the frozen ordinals through lm-eval's ``--samples``
+    (run_benchmarks.run_lmeval/_build_lmeval_cmd), which is why ordinals are
+    frozen instead of a limit: ``--limit`` can only truncate to doc:0..N-1,
+    while ``--samples`` accepts a task-to-index mapping for arbitrary
+    document sets. Subjects are heavily imbalanced (Algebra 124 ... Counting &
+    Probability 38), so a first-N slice would cover only the dataset's early
+    ordering; the repo's shared selection contract (custom_benchmark.subsample_tasks,
+    mirrored by comparison_manifest._select_stratified_tasks) keeps every subject
     represented. Without subject metadata, evenly spaced ordinals are used
     instead of a doc:0..N truncation for the same reason.
     """
@@ -192,6 +189,33 @@ def build_math500_entries(
             entry["subject"] = subject
         entries.append(entry)
     return entries
+
+
+def math500_samples_from_entry(entry: dict[str, Any]) -> dict[str, list[int]]:
+    """Derive the lm-eval ``--samples`` mapping from a frozen MATH-500 entry.
+
+    run_lmeval drives exactly these ordinals and verifies them against the
+    lm_eval sample log; this binds the A4 manifest selection to a run without
+    touching the other A4 data paths. The manifest's frozen selection order
+    is preserved; the launcher (run_benchmarks._resolved_task_samples) sorts
+    ascending before the indices reach the lm-eval command line.
+    """
+    task = entry.get("task")
+    docs = entry.get("docs")
+    if not isinstance(task, str) or not task or not isinstance(docs, list) or not docs:
+        raise ValueError("MATH-500 manifest entry has no task/docs selection to drive")
+    indices: list[int] = []
+    for doc in docs:
+        doc_id = doc.get("id") if isinstance(doc, dict) else None
+        if not isinstance(doc_id, str) or not doc_id.startswith("doc:"):
+            raise ValueError(f"MATH-500 manifest entry has an invalid doc id: {doc_id!r}")
+        try:
+            indices.append(int(doc_id.removeprefix("doc:")))
+        except ValueError as exc:
+            raise ValueError(f"MATH-500 manifest entry has a non-numeric doc ordinal: {doc_id}") from exc
+    if len(set(indices)) != len(indices):
+        raise ValueError("MATH-500 manifest entry has duplicate doc ordinals")
+    return {task: indices}
 
 
 def build_arc_entries(

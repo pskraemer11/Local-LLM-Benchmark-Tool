@@ -17,6 +17,7 @@ from study_manifest import (
     build_arc_entries,
     build_math500_entries,
     classify_task_route,
+    math500_samples_from_entry,
     select_math500_ordinals,
 )
 
@@ -262,7 +263,7 @@ def test_build_a4_manifest_with_fixture_lmeval_docs(tmp_path: Path) -> None:
     math_entries = datasets["MATH-500"]["docs"]
     assert len(math_entries) == 5
     assert {entry["subject"] for entry in math_entries} == set(subjects)
-    assert "manifest-only" in datasets["MATH-500"]["enforcement"]
+    assert "launcher-driven" in datasets["MATH-500"]["enforcement"]
     arc_entries = datasets["ARC-Challenge"]["docs"]
     assert [entry["id"] for entry in arc_entries] == [f"doc:{index}" for index in range(5)]
     agentic_ids = datasets["Agentic"]["scenario_ids"]
@@ -274,3 +275,48 @@ def test_build_a4_manifest_with_fixture_lmeval_docs(tmp_path: Path) -> None:
 
     rebuilt = build_a4_manifest(root, sample_size=5, seed=42, lmeval_docs=lmeval_docs)
     assert rebuilt == manifest
+
+
+def test_math500_samples_from_entry_derives_frozen_ordinals() -> None:
+    entry = {
+        "benchmark": "MATH-500",
+        "task": "minerva_math500",
+        "docs": [{"id": f"doc:{ordinal}"} for ordinal in (115, 199, 334, 149, 18)],
+    }
+
+    samples = math500_samples_from_entry(entry)
+
+    # The derivation preserves the manifest's frozen selection order; the
+    # launcher (run_benchmarks._resolved_task_samples) sorts ascending before
+    # the indices reach the lm-eval command line.
+    assert samples == {"minerva_math500": [115, 199, 334, 149, 18]}
+
+
+def test_math500_samples_from_a4_manifest_match_frozen_docs(tmp_path: Path) -> None:
+    root = _custom_project(tmp_path, _ds1000_rows(), _codereval_rows())
+    subjects = ("Algebra", "Geometry", "Number Theory")
+    lmeval_docs = LmevalDocs(
+        math500_docs=[{"problem": f"math-{index}", "subject": subjects[index % len(subjects)]} for index in range(9)],
+        math500_doc_to_text=lambda doc: f"Problem: {doc['problem']}\nAnswer:",
+        arc_docs=[{"question": f"arc-{index}"} for index in range(6)],
+        arc_doc_to_text=lambda doc: f"Question: {doc['question']}",
+    )
+
+    manifest = build_a4_manifest(root, sample_size=5, seed=42, lmeval_docs=lmeval_docs)
+    entry = manifest["datasets"]["MATH-500"]
+
+    samples = math500_samples_from_entry(entry)
+
+    frozen_ids = [doc["id"] for doc in entry["docs"]]
+    assert [f"doc:{ordinal}" for ordinal in samples[entry["task"]]] == frozen_ids
+
+
+def test_math500_samples_from_entry_rejects_incomplete_selection() -> None:
+    with pytest.raises(ValueError, match="MATH-500 manifest entry"):
+        math500_samples_from_entry({"task": "minerva_math500", "docs": []})
+    with pytest.raises(ValueError, match="MATH-500 manifest entry"):
+        math500_samples_from_entry({"task": "minerva_math500", "docs": [{"id": "doc:1"}, {"id": "doc:1"}]})
+    with pytest.raises(ValueError, match="MATH-500 manifest entry"):
+        math500_samples_from_entry({"task": "minerva_math500", "docs": [{"id": "not-a-doc"}]})
+    with pytest.raises(ValueError, match="MATH-500 manifest entry"):
+        math500_samples_from_entry({"task": "", "docs": [{"id": "doc:1"}]})
