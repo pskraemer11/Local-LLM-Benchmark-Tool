@@ -1021,8 +1021,8 @@ def _build_lmeval_cmd(
 ) -> list[str]:
     """Like run_lmeval(), but returns the cmd list instead of executing it.
 
-    Used by run_agentic() for per-scenario lm_eval invocations.
     Mirrors the same --model_args / --generation_parameters split as run_lmeval().
+    No production caller currently; kept in sync for command-construction tests.
     With samples for the task, --samples replaces --limit (both is a
     ValueError; see _lmeval_selection_args).
     """
@@ -2009,7 +2009,7 @@ def run_agentic(
     mode:
       - "random"   -> Zufallsauswahl aus allen 69 Szenarien (bisheriges Verhalten)
       - "safety"   -> NUR die 13 Category-K-Szenarien (Safety & Boundaries)
-    seed: reproduzierbare Auswahl (überall deterministisch, auch bei safety).
+    seed: reproduzierbare Szenario-Auswahl und Generierung (wird als --seed an tool_eval_bench gereicht).
     """
     if mode not in ("random", "safety"):
         mode = "random"
@@ -2404,7 +2404,7 @@ _LAUNCHER_ARG_SPECS: list[tuple[tuple[str, ...], dict[str, Any]]] = [
         {
             "type": int,
             "default": None,
-            "help": "Random seed for reproducible task selection (passed to custom benchmarks)",
+            "help": "Random seed for reproducible task selection and generation (custom, lm-eval model_args, agentic --seed)",
         },
     ),
     (

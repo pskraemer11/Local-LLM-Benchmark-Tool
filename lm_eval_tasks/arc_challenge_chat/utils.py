@@ -39,7 +39,7 @@ def extract_answer_letter(response: str) -> str:
     return "[invalid]"
 
 
-class ArcLetterExtractFilter(Filter):
+class ArcLetterExtractFilter(Filter):  # type: ignore[misc]  # Filter base is Any without lm_eval stubs in scope
     """Replace each response with its extracted answer letter (fail-closed)."""
 
     def apply(self, resps: Iterable[Sequence[str]], docs: Sequence[dict[str, Any]]) -> list[list[str]]:

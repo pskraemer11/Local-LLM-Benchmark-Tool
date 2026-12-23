@@ -30,7 +30,7 @@ Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zue
 
 - **fix(typing):** `src/windows_job_object.py` Zeilen 19/178 erhalten enge `type: ignore[attr-defined]`-Kommentare. Ursache: Unter Linux fehlen `ctypes.WinDLL`/`WinError`/`get_last_error` in den Stubs, sodass der neue Vollbaum-`mypy .`-Gate auf Ubuntu fehlschlug (PR #17), waehrend Windows und der lokale Lauf gruen waren. `warn_unused_ignores = false` haelt die Windows-Seite folgenlos; Laufzeitverhalten unveraendert (beide Stellen laufen nur unter Windows).
 
-## ARC-Antwortfilter und Seed-Verdrahtung (23.12.2026)
+## ARC-Antwortfilter (23.12.2026)
 
 - **feat(lm-eval):** Repo-Kopie der ARC-Challenge-Taskdefinition (`lm_eval_tasks/arc_challenge_chat/`, identisch zur installierten v1.0 bis auf die Filterkette) mit eigenem `custom-extract`-Filter: Er extrahiert den einzelnen Antwortbuchstaben aus der Satzantwort („The best answer is X“) fail-closed — genau ein verschiedener Buchstabe A–D zaehlt, mehrdeutig/kein Zeichen wird `[invalid]` und damit Score 0 wie bisher. Damit misst ARC wieder Wissen statt Antwortformat (A4-Befund: alle Modelle satzfoermig, exact_match 0). Drift-Test pinnt die Repo-YAML auf die installierte, `run_benchmarks` und der Manifest-Loader reichen `--include_path` fuer die Repo-Taskdefinition durch. Der Pre-Commit-YAML-Check nimmt `lm_eval_tasks/` aus (dessen YAMLs nutzen lm-eval-eigene `!function`-Tags und werden durch lm-evals Loader in Tests validiert, nicht durch generisches ruamel-Parsing). Der offene PLANUNG-Punkt ist damit umgesetzt (Extraktion mit Tests belegt); ein echter ARC-Lauf mit dem Filter steht noch aus.
 

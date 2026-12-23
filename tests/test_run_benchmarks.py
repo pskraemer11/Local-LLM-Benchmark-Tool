@@ -788,6 +788,22 @@ class TestBuildLmevalCmd:
             with pytest.raises(ValueError, match="seed must be an int"):
                 _build_lmeval_cmd("plain-7b", "p", "task", 5, str(tmp_path / "out"), seed=bad_seed)
 
+    def test_run_lmeval_seed_rejects_bool_and_non_int(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(rb, "RESULTS_DIR", str(tmp_path))
+        for bad_seed in (True, "42", 1.5):
+            with pytest.raises(ValueError, match="seed must be an int"):
+                rb.run_lmeval(
+                    {"key": "arc-model", "display": "ARC Model"},
+                    {"key": "arc", "name": "ARC-Challenge", "category": "knowledge", "task": "arc_challenge_chat"},
+                    limit=5,
+                    seed=bad_seed,
+                )
+
+    def test_run_agentic_seed_rejects_bool_and_non_int(self):
+        for bad_seed in (True, "42", 1.5):
+            with pytest.raises(ValueError, match="seed must be an int"):
+                rb.run_agentic({"key": "m", "display": "M"}, limit=1, seed=bad_seed)
+
 
 # ======================================================================
 # _parse_subset_score
