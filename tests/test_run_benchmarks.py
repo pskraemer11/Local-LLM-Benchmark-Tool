@@ -760,9 +760,14 @@ class TestBuildLmevalCmd:
         assert "--samples" not in cmd
 
     def test_samples_rejects_empty_duplicate_negative_or_non_int_indices(self, tmp_path):
-        for indices in ([], [0, 0], [-1], ["1"]):
+        for indices in ([], [0, 0], [-1], ["1"], [True], [1.0]):
             with pytest.raises(ValueError, match="--samples"):
                 _build_lmeval_cmd("plain-7b", "p", "task", None, str(tmp_path / "out"), samples={"task": indices})
+
+    def test_limit_rejects_bool_non_positive_or_non_int(self, tmp_path):
+        for limit in (True, -5, 0, 2.5):
+            with pytest.raises(ValueError, match="--limit"):
+                _build_lmeval_cmd("plain-7b", "p", "task", limit, str(tmp_path / "out"))
 
     def test_neither_limit_nor_samples_fails_closed(self, tmp_path):
         with pytest.raises(ValueError, match="neither"):

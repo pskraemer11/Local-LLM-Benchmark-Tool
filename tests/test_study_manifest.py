@@ -184,6 +184,28 @@ def test_select_math500_ordinals_rejects_non_positive_sample_size() -> None:
         select_math500_ordinals([], sample_size=0, seed=42)
 
 
+def test_select_math500_ordinals_caps_tiny_stratum_near_full_population() -> None:
+    # A x1 + B x99 at n=99: the uncapped largest-remainder allocation would
+    # give the singleton stratum 2 draws and rng.sample would fail.
+    docs = [{"problem": "a-0", "subject": "A"}] + [{"problem": f"b-{index}", "subject": "B"} for index in range(99)]
+
+    selected = select_math500_ordinals(docs, sample_size=99, seed=42)
+
+    assert len(selected) == 99
+    assert len(set(selected)) == 99
+    assert [ordinal for ordinal in selected if docs[ordinal]["subject"] == "A"] == [0]
+
+    # population-1 sample with a singleton stratum
+    docs_small = [{"problem": "a-0", "subject": "A"}] + [
+        {"problem": f"b-{index}", "subject": "B"} for index in range(49)
+    ]
+    selected_small = select_math500_ordinals(docs_small, sample_size=49, seed=42)
+
+    assert len(selected_small) == 49
+    assert len(set(selected_small)) == 49
+    assert [ordinal for ordinal in selected_small if docs_small[ordinal]["subject"] == "A"] == [0]
+
+
 def test_build_math500_entries_freezes_prompt_hash() -> None:
     docs = [{"problem": f"problem-{index}", "subject": "Algebra"} for index in range(4)]
 
@@ -339,6 +361,31 @@ def test_build_a4_manifest_math_covers_every_subject(tmp_path: Path) -> None:
     assert manifest["datasets"]["MATH-500"]["population_size"] == 14
 
 
+def test_build_a4_manifest_partial_subject_metadata_stays_honest(tmp_path: Path) -> None:
+    root = _custom_project(tmp_path, _ds1000_rows(count_per_group=3), _codereval_rows(count=3))
+    math_docs = [
+        {"problem": "math-0", "subject": "Algebra"},
+        {"problem": "math-1", "subject": "Geometry"},
+        {"problem": "math-2", "subject": "Number Theory"},
+    ] + [{"problem": f"math-{index}"} for index in range(3, 10)]
+    lmeval_docs = LmevalDocs(
+        math500_docs=math_docs,
+        math500_doc_to_text=lambda doc: f"Problem: {doc['problem']}\nAnswer:",
+        arc_docs=[{"question": f"arc-{index}"} for index in range(6)],
+        arc_doc_to_text=lambda doc: f"Question: {doc['question']}",
+    )
+
+    # Partial subject metadata falls back to a plain seeded random sample in
+    # select_math500_ordinals, so the manifest must not claim stratification.
+    manifest = build_a4_manifest(root, sample_size=5, seed=42, lmeval_docs=lmeval_docs)
+    math_entry = manifest["datasets"]["MATH-500"]
+
+    assert len(math_entry["docs"]) == 5
+    assert math_entry["subject_counts"] == {}
+    assert "at least one draw per subject" not in math_entry["selection_contract"]
+    assert "plain seeded random sample (no complete subject metadata)" in math_entry["selection_contract"]
+
+
 def test_math500_samples_from_entry_derives_frozen_ordinals() -> None:
     entry = {
         "benchmark": "MATH-500",
@@ -382,3 +429,5 @@ def test_math500_samples_from_entry_rejects_incomplete_selection() -> None:
         math500_samples_from_entry({"task": "minerva_math500", "docs": [{"id": "not-a-doc"}]})
     with pytest.raises(ValueError, match="MATH-500 manifest entry"):
         math500_samples_from_entry({"task": "", "docs": [{"id": "doc:1"}]})
+    with pytest.raises(ValueError, match="MATH-500 manifest entry"):
+        math500_samples_from_entry({"task": "minerva_math500", "docs": [{"id": "doc:-1"}]})

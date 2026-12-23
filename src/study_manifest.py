@@ -155,7 +155,9 @@ def select_math500_ordinals(docs: list[dict[str, Any]], sample_size: int, seed: 
     population. With subject metadata every subject stratum contributes at
     least one draw, so ``sample_size`` must be at least the subject count;
     the remainder is allocated proportionally to stratum size (largest
-    remainder, ties in sorted-subject order). One ``Random(seed)`` sequence
+    remainder, ties in sorted-subject order). Allocations are capped at the
+    stratum size; any surplus is redistributed to strata with remaining
+    capacity in the same remainder order. One ``Random(seed)`` sequence
     draws within each stratum in sorted-subject order over ascending
     ordinals, which makes the selection byte-reproducible for a given seed.
     Without subject metadata a plain seeded random sample is drawn.
@@ -179,6 +181,7 @@ def select_math500_ordinals(docs: list[dict[str, Any]], sample_size: int, seed: 
             )
         allocation = dict.fromkeys(subjects, 1)
         remainder = sample_size - len(subjects)
+        by_remainder: list[str] = list(subjects)
         if remainder:
             total = len(docs)
             quotas = {subject: (remainder * len(groups[subject])) / total for subject in subjects}
@@ -188,6 +191,26 @@ def select_math500_ordinals(docs: list[dict[str, Any]], sample_size: int, seed: 
             by_remainder = sorted(subjects, key=lambda s: (-(quotas[s] - int(quotas[s])), s))
             for subject in by_remainder[:leftover]:
                 allocation[subject] += 1
+        # The base draw plus largest-remainder shares can overshoot a tiny
+        # stratum near the full population; cap it and hand the surplus to
+        # strata with remaining capacity, largest remainders first.
+        excess = 0
+        for subject in subjects:
+            stratum_size = len(groups[subject])
+            if allocation[subject] > stratum_size:
+                excess += allocation[subject] - stratum_size
+                allocation[subject] = stratum_size
+        while excess > 0:
+            progressed = False
+            for subject in by_remainder:
+                if excess == 0:
+                    break
+                if allocation[subject] < len(groups[subject]):
+                    allocation[subject] += 1
+                    excess -= 1
+                    progressed = True
+            if not progressed:
+                raise ValueError("sample_size exceeds the total stratum capacity")
         selected: list[int] = []
         for subject in subjects:
             selected.extend(rng.sample(groups[subject], allocation[subject]))
@@ -234,9 +257,12 @@ def math500_samples_from_entry(entry: dict[str, Any]) -> dict[str, list[int]]:
         if not isinstance(doc_id, str) or not doc_id.startswith("doc:"):
             raise ValueError(f"MATH-500 manifest entry has an invalid doc id: {doc_id!r}")
         try:
-            indices.append(int(doc_id.removeprefix("doc:")))
+            ordinal = int(doc_id.removeprefix("doc:"))
         except ValueError as exc:
             raise ValueError(f"MATH-500 manifest entry has a non-numeric doc ordinal: {doc_id}") from exc
+        if ordinal < 0:
+            raise ValueError(f"MATH-500 manifest entry has a negative doc ordinal: {doc_id}")
+        indices.append(ordinal)
     if len(set(indices)) != len(indices):
         raise ValueError("MATH-500 manifest entry has duplicate doc ordinals")
     return {task: indices}
@@ -378,7 +404,9 @@ def build_a4_manifest(
     """Freeze the A4 dataset: sample_size tasks per dataset contract.
 
     MATH-500 is stratified by subject with at least one seeded draw per
-    subject, so its effective size is ``max(sample_size, subject_count)``
+    subject when every MATH doc carries a subject; with partial subject
+    metadata it is a plain seeded random sample instead. Its effective size
+    is then ``max(sample_size, subject_count)``
     unless ``math_sample_size`` is given explicitly (real population: 7
     subjects, hence 7 MATH tasks at the default sample_size of 5). ARC is a
     seeded random sample over the full test population. Every selection
@@ -401,6 +429,14 @@ def build_a4_manifest(
         subject = doc.get("subject")
         if isinstance(subject, str) and subject:
             subject_counts[subject] = subject_counts.get(subject, 0) + 1
+    # Stratification only holds when every MATH doc carries a subject;
+    # partial metadata falls back to a plain seeded random sample, so the
+    # counts stay empty instead of implying a per-subject guarantee.
+    all_docs_have_subject = bool(docs.math500_docs) and all(
+        isinstance(doc.get("subject"), str) and doc.get("subject") for doc in docs.math500_docs
+    )
+    if not all_docs_have_subject:
+        subject_counts = {}
     if math_sample_size is not None:
         effective_math_size = math_sample_size
     elif subject_counts:
@@ -415,6 +451,12 @@ def build_a4_manifest(
     arc_entries = build_arc_entries(docs.arc_docs, sample_size, docs.arc_doc_to_text, seed)
     ds1000_entries = build_custom_entries(ds1000_tasks)
     codereval_entries = build_custom_entries(codereval_tasks)
+    math_selection_contract = (
+        "stratified seeded random sample: at least one draw per subject "
+        f"(seed={seed}); subjects sorted, one Random(seed) sequence"
+        if subject_counts
+        else "plain seeded random sample (no complete subject metadata)"
+    )
     return {
         "format": FORMAT,
         "variant": "A4",
@@ -441,10 +483,7 @@ def build_a4_manifest(
                 "task": "minerva_math500",
                 "doc_source": "HuggingFaceH4/MATH-500",
                 "package_version": _package_version("lm-eval"),
-                "selection_contract": (
-                    "stratified seeded random sample: at least one draw per subject "
-                    f"(seed={seed}); subjects sorted, one Random(seed) sequence"
-                ),
+                "selection_contract": math_selection_contract,
                 "seed": seed,
                 "population_size": len(docs.math500_docs),
                 "subject_counts": dict(sorted(subject_counts.items())),

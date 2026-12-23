@@ -993,6 +993,8 @@ def _lmeval_selection_args(
         return ["--samples", json.dumps({task_name: task_samples})], len(task_samples)
     if limit is None:
         raise ValueError(f"task {task_name} has neither --limit nor --samples")
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError(f"--limit for task {task_name} must be a positive int")
     return ["--limit", str(limit)], limit
 
 
