@@ -481,7 +481,7 @@ def _lms_executables() -> list[Path]:
 
     unique: list[Path] = []
     for candidate in candidates:
-        if candidate.is_file() and candidate not in unique:
+        if candidate.is_file() and candidate.stat().st_size > 0 and candidate not in unique:
             unique.append(candidate)
     return unique
 
@@ -496,6 +496,8 @@ def _lms_ls_json(binary: Path, timeout: int) -> tuple[list[dict[str, Any]] | Non
         return None, "lms.exe not found"
     except subprocess.TimeoutExpired:
         return None, f"{binary.name} timed out"
+    except OSError as e:
+        return None, f"{binary.name}: {type(e).__name__} {e}"
     if result.returncode != 0:
         return None, result.stderr.strip() or f"{binary.name} exited with {result.returncode}"
     try:

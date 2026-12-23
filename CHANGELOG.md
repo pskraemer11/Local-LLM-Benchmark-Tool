@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## LMS-Auflösung: 0-Byte-Platzhalter überspringen (23.12.2026)
+
+- **fix(ci):** `_lms_executables` schließt 0-Byte-`lms.exe`-Platzhalter aus (`st_size > 0`); `_lms_ls_json` fängt `OSError` (z. B. WinError 193) ab und liefert `(None, Meldung)`, sodass `_run_lms_ls` den nächsten Kandidaten versucht statt mit Exit 1 abzubrechen. Warum: Ein leerer Platzhalter an der App-CLI-Position ließ sich nicht ausführen und beendete `sync --import-lms-settings` hart. Kein PE-Check nötig, da der `OSError`-Fang auch umbenannte Textdateien abdeckt.
+
 ## Trio-Vereinheitlichung: Freigabe geöffnet, Template-Originale zurück (23.12.2026)
 
 - **revert(ci):** Die Ersatzwege aus PR #6 (actionlint-Binärdatei, zizmor per pip, gestrichenes Dependency Review) sind zurückgenommen; `actionlint.yml`, `zizmor.yml` und `dependency-review.yml` entsprechen wieder wortgleich dem Template. Ursache der Startfehler war die repo-eigene Aktions-Freigabe-Liste (`allowed_actions: selected`, nur checkout/setup-python gelistet) — die drei Aktionen standen nicht darauf. Die Freigabe wird auf „alle Aktionen erlaubt“ geöffnet, wie in Template und allen Nachbar-Repos, wo dieselben Dateien seit jeher laufen; damit entfällt auch die Listenpflege bei Aktions-Aktualisierungen.
