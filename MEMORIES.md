@@ -2791,3 +2791,55 @@ Compaction-Blöcke werden hier fortlaufend hinten angehängt (Anlass-bezogen ode
   (eigene Session, Prompt vorhanden).
 - Veroeffentlichte Git-Historie wird nie umgeschrieben (Projektregel).
 - Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.
+
+=============== Memories 23.12.2026 / 12:23 ================
+## Objective
+- **Current:** Korrektur zum Block von 22.12.2026/22:38: Die Trio-Ursache
+  ist die repo-eigene Aktions-Freigabe (`selected`, nur checkout/
+  setup-python gelistet); Benchmarks wird auf die Familien-Linie
+  „alle Aktionen erlaubt“ zurueckgefuehrt und die Template-Originale
+  wiederhergestellt.
+- **Completed:** Nachweis per API (Freigabe-Liste) und Gegenprobe in
+  funf Nachbar-Repos (dieselben Dateien laufen dort seit jeher);
+  drei Workflow-Dateien wortgleich ans Template angeglichen
+  (Blob-Vergleich bestaetigt), Commit `80d432a` auf main.
+
+## Important Details
+- **Decisions:** Einheitliche Philosophie mit Template und Nachbarn statt
+  Benchmarks-Sonderweg: Freigabe auf „alle Aktionen erlaubt“ oeffnen
+  (Nutzer-Einstellung), Ersatzwege (Binaerdatei/pip/Streichung)
+  zuruecknehmen. Der Block von 22.12.2026 ist in diesem Punkt
+  ueberholt (superseded fuer die Ersatzweg-Entscheidung); Sondenbefund
+  und Haertung (PR #7) bleiben gueltig.
+- **Bug / Finding:** „selected“-Liste erklaert alle Startfehler auf
+  einmal; die drei Aktionen standen schlicht nicht darauf. Listenpflege
+  bei jedem Aktions-Update waere der Preis dieser Linie gewesen —
+  dafuer waere die Liste auch der Grund, warum sie Alt-Kennungen
+  neben den aktuellen enthaelt.
+
+## ADR-Check
+- **ADR:** nein — Fallzurueck zur bestehenden Familien-Konvention,
+  keine neue Architektur; Entscheidung im CHANGELOG nachvollziehbar.
+
+## Work State
+### Completed
+- Drei Dateien identisch zum Template; Commit `80d432a` + dieser Block.
+### Active
+- Freigabe-Oeffnung durch Nutzer, danach Versand per ship.ps1.
+### Blocked
+- Versand erst nach der Einstellung (sonst bleiben die Aktionen blockiert).
+
+## Next Move
+1. Nutzer oeffnet die Freigabe (Befehl in der Session genannt), Agent
+   verifiziert per API, dann ship.ps1.
+2. Trio-Laeufe im PR beobachten: zizmor ist jetzt blockierend
+   (Template-Fassung ohne continue-on-error) — Restbefunde triagieren.
+
+## Relevant Files
+- `.github/workflows/actionlint.yml`, `zizmor.yml`,
+  `dependency-review.yml`: wortgleich zu `python-project-template`.
+- `CHANGELOG.md` (23.12., Trio-Vereinheitlichung): Was; dieser Block: Warum.
+
+## Important Context
+- Veroeffentlichte Git-Historie wird nie umgeschrieben (Projektregel).
+- Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.
