@@ -2843,3 +2843,85 @@ Compaction-Blöcke werden hier fortlaufend hinten angehängt (Anlass-bezogen ode
 ## Important Context
 - Veroeffentlichte Git-Historie wird nie umgeschrieben (Projektregel).
 - Generelle Arbeitsregeln in `$HOME/AGENTS.md`; Projektregeln in `AGENTS.md`.
+
+=============== Memories 23.12.2026 / 14:23 ================
+## Objective
+- **Current:** Sync-Reparatur, Registry-Abgleich und Versionierung
+  der Untracked-Artefakte sind abgeschlossen; Versand durch den
+  Nutzer steht aus.
+- **Completed:** Inventur (105 GGUF auf D:\, 115 Registry-Eintraege,
+  nur 14 komplett, 75 config-only); Sync-Fehler
+  `sync --import-lms-settings` repariert (`4b5d88d9`); MoE Teil B-a
+  (`bf968db6`); Test-Isolierung B1 (`44407651`); Registry-Sync am
+  23.12. (siehe Work State); Untracked versioniert (`1ae81157`,
+  `ea0214cb`, `4cec9f0b`); Review-Auflagen erledigt (`419dd0d8`).
+
+## Important Details
+- **Decisions:** Einheitliche Linie mit Template/Nachbarn (Freigabe
+  "all", Trio-Originale - Verweis auf Block 23.12.2026 / 12:23; hier
+  nur der Registry-Teil): Richtung JSON/GGUF -> Registry, JSONs nie
+  schreiben. MoE-`experts` = Architekturwert aus GGUF
+  (`expert_used_count`); die Semantik-Doppelverwendung (LM Studio
+  "geladen" vs. llama.cpp "used") ist dokumentiert. GLM-4.7
+  gestrichen, 4.6V behalten. Leichen erst als Liste (Dry-Run: 90
+  Vorschlaege = 74 config-only + 16 ohne `config_path`), kein Apply.
+  Registry-Sync 23.12.: Backup `.bak-20261223-134622`, +19 Eintraege,
+  63 Feldimporte, GLM-4.7 (3 Keys) gestrichen, danach 131 Eintraege;
+  JSONs (365 Dateien) hash-identisch unveraendert; `validate --ci`
+  gruen nach NariQ-mix-Erganzung.
+- **Bug / Finding:** Sync-Ursache: 0-Byte-`lms.exe` als erster
+  Kandidat plus ungefangener `OSError` (WinError 193). B1 war ein
+  vorbestehender destruktiver Bestandstest, durch Commit 1
+  weitergeschrieben und jetzt isoliert (`44407651`). Die
+  App-`lms.exe` an LOCALAPPDATA ist jetzt nur ein 64-Byte-MZ-Stub
+  (vorher 0 Byte; Wiederherstellung = Nutzer/LM-Studio-Reinstall,
+  Sync faellt bis dahin aufs Bundle zurueck).
+
+## ADR-Check
+- **ADR:** nein - keine Trigger-Bedingung; Fall zurueck zur
+  bestehenden Familienkonvention, Entscheidung im CHANGELOG
+  nachvollziehbar.
+
+## Work State
+### Completed
+- Commits `4b5d88d9`, `bf968db6`, `44407651`, `1ae81157`, `ea0214cb`,
+  `4cec9f0b`, `419dd0d8` plus dieser Block. Untracked dabei:
+  `1ae81157` dependabot/CODEOWNERS, `ea0214cb` pytest-Tests+Parser,
+  `4cec9f0b` Doku/Dedup. Review PASS; Auflagen in `419dd0d8` erledigt
+  (pytest/conftest `tmp_path`-Override, README ohne `--basetemp`,
+  template_drift Skip+Cache, dependabot-Kommentar).
+### Active
+- Versand per ship.ps1 durch den Nutzer (7+1 Commits).
+### Blocked
+- (keine)
+
+## Next Move
+1. Nutzer shipped per ship.ps1; Trio/CI-Laeufe beobachten.
+2. A1 DS1000/Qwen-Isolation (Ein-Faktor-Matrix, eine Aufgabe,
+   qwen3.5-9b@q6_k).
+3. A3 gepaarter Vorher/Nachher auf eingefrorenem Task-Satz
+   (Manifest-Hash identisch; alte Baseline 21.08. nicht gepaart).
+4. A4 2x2 (Dense klein Qwen3.5-9B, gross EuroLLM-22B-FT, MoE gross
+   LFM2.5-24B, MoE klein erst Inkling-Groesse pruefen).
+5. D mypy: 41 Altfehler bereinigen (37 in 3 scripts/*_20261010.py -
+   fixen oder ausschliessen entscheiden; strict=true steht schon).
+6. Offene Reste: Dry-Run-90-Entscheidung; NariQ-Kontextdrift 36864
+   vs. LMS 147456 (advisory); toter Live-Import-Strang/
+   `--write-experts`-No-op aus B-a bereinigen; A5 Podman erst nach
+   A3-Zahlen.
+
+## Relevant Files
+- `src/registry_tool.py`: Sync/MoE. `src/field_owner.py`,
+  `src/parameter_bindings.py`, `src/inventory.py`.
+- `tests/test_lms_resolution.py`, `pytest/conftest.py`.
+- `.github/dependabot.yml`, `CODEOWNERS`,
+  `docs/Benchmark-Sampling-Policy_en.md`.
+- `data/model_registry.yaml` (gitignored; Backups
+  `.bak-20261223-134622` und `-141124`),
+  `pytest/artifacts/sync-20261223/` (Manifeste, Dry-Run-Liste).
+
+## Important Context
+- JSONs nie schreiben (GUI ist Quelle); Registry gitignored und
+  maschinenlokal.
+- Veroeffentlichte Historie nie umschreiben; Versand nur per
+  ship.ps1 durch den Nutzer (kein Push durch den Agenten).
