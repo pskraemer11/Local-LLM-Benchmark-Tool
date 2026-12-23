@@ -139,13 +139,17 @@ from windows_job_object import run_bounded_subprocess
 # Model classification helper functions
 REASONING_KEYWORDS = ["reasoning", "think", "r1", "rnj", "magistral"]
 
+
 def _is_qwen3_6_model(model_identifier: str) -> bool:
     return "qwen3.6" in model_identifier.lower()
 
 
 def _is_qwen3_8_model(model_identifier: str) -> bool:
     return "qwen3.8" in model_identifier.lower()
+
+
 MOE_PATTERN = re.compile(r"\d+b-a\d+b", re.IGNORECASE)  # e.g., "8b-a1b", "24b-a2b"
+
 
 def _is_reasoning_model(model_identifier: str) -> bool:
     """Check registry for reasoning field (thinking=True, instruct=False).
@@ -163,8 +167,10 @@ def _is_reasoning_model(model_identifier: str) -> bool:
                 return True
             if reasoning_val == "instruct":
                 return False
-        print(f"  [WARN] {model_identifier}: reasoning nicht in Registry - "
-              "`python registry_tool.py sync` ausführen.", file=sys.stderr)
+        print(
+            f"  [WARN] {model_identifier}: reasoning nicht in Registry - `python registry_tool.py sync` ausführen.",
+            file=sys.stderr,
+        )
     except (ImportError, KeyError, OSError):
         pass
     return False
@@ -187,6 +193,7 @@ def _check_reasoning_registry(model_identifier: str) -> bool | None:
     except (ImportError, KeyError, OSError):
         return None
 
+
 def _is_mamba_model(model_identifier: str) -> bool:
     return "mamba" in model_identifier.lower()
 
@@ -195,17 +202,22 @@ def _is_glm_47_model(model_identifier: str) -> bool:
     """Return whether GLM-4.7's native reasoning/template path is active."""
     return "glm-4.7" in model_identifier.lower()
 
+
 def _is_moe_model(model_identifier: str) -> bool:
     return bool(MOE_PATTERN.search(model_identifier))
+
 
 def _is_qwen3_5_model(model_identifier: str) -> bool:
     return "qwen3.5" in model_identifier.lower() or "qwopus3" in model_identifier.lower()
 
+
 def _is_gptoss_model(model_identifier: str) -> bool:
     return "gpt-oss" in model_identifier.lower()
 
+
 def _is_gemma_model(model_identifier: str) -> bool:
     return "gemma" in model_identifier.lower()
+
 
 # ── GGUF EOS lookup (for tasks without YAML until sequences, e.g. IFEval) ──
 # Root cause of IFEval HTTP 500 "does not match the expected peg-native format"
@@ -218,6 +230,7 @@ def _is_gemma_model(model_identifier: str) -> bool:
 # it as `eos_string` (-> `stop` in the OpenAI payload) for such tasks.
 _GGUF_EOS_CACHE: dict[str, str | None] = {}
 _GGUF_EOS_LOCK = threading.Lock()
+
 
 def _resolve_model_gguf_path(model_identifier: str) -> str | None:
     """Find one unique GGUF through the shared artifact resolver."""
@@ -241,6 +254,7 @@ def _get_model_eos_string(model_identifier: str) -> str | None:
         return None
     try:
         from gguf import GGUFReader  # installed; used by registry_tool.py
+
         reader = GGUFReader(path)
         eos_field = reader.fields.get("tokenizer.ggml.eos_token_id")
         tokens_field = reader.fields.get("tokenizer.ggml.tokens")
@@ -277,6 +291,7 @@ def _task_yaml_has_until_sequence(task_name: str) -> bool:
     ]
     try:
         import lm_eval
+
         lm_eval_tasks = os.path.join(os.path.dirname(lm_eval.__file__), "tasks")
         candidates += [
             os.path.join(lm_eval_tasks, f"{task_name}.yaml"),
@@ -285,9 +300,11 @@ def _task_yaml_has_until_sequence(task_name: str) -> bool:
     except (ImportError, AttributeError):
         pass
     import yaml
+
     # Create an isolated SafeLoader subclass without modifying PyYAML's global
     # constructor table. PyYAML is optional and does not ship typing metadata.
     noop_loader: Any = type("_NoopLoader", (yaml.SafeLoader,), {})
+
     def _noop_tag(loader: Any, tag_suffix: Any, node: Any) -> Any:
         # lm_eval YAML files use tags like !function utils.process_results;
         # for the until check the scalar value is all we need.
@@ -296,6 +313,7 @@ def _task_yaml_has_until_sequence(task_name: str) -> bool:
         if isinstance(node, yaml.SequenceNode):
             return loader.construct_sequence(node, deep=True)
         return loader.construct_mapping(node, deep=True)
+
     noop_loader.add_multi_constructor("!", _noop_tag)
     for p in candidates:
         if os.path.isfile(p):
@@ -332,6 +350,7 @@ def _model_short_name(model_identifier: str) -> str:
             s = s.rsplit(sep, 1)[-1]
     return s[:30]
 
+
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.dirname(SRC_DIR)
 RESULTS_DIR = os.path.join(PROJECT_ROOT, "ergebnisse")
@@ -359,13 +378,15 @@ def _start_lmeval_proxy() -> None:
     try:
         _lmeval_proxy_proc = subprocess.Popen(
             [sys.executable, LMEVAL_PROXY_SCRIPT, "--port", str(LMEVAL_PROXY_PORT)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         if not _lmeval_proxy_cleanup_registered:
             atexit.register(_stop_lmeval_proxy)
             _lmeval_proxy_cleanup_registered = True
         # Wait briefly for startup
         import socket
+
         for _ in range(10):
             if _proxy_is_running():
                 try:
@@ -396,6 +417,7 @@ def _stop_lmeval_proxy() -> None:
         pass
     _lmeval_proxy_proc = None
 
+
 # ── Single-Instance Lock ─────────────────────────────────────────
 # Prevents parallel launcher instances: concurrent runs load/unload
 # models against each other (VRAM first, then system RAM - observed
@@ -420,18 +442,19 @@ def _acquire_single_instance_lock(lock_path: str | None = None) -> str | None:
             if pid > 0 and psutil.pid_exists(pid):
                 proc = psutil.Process(pid)
                 if proc.is_running():
-                    return (f"[FATAL] Another benchmark launcher is already running "
-                            f"(PID {pid}, started {started}). Parallel runs load/unload "
-                            f"models against each other and exhaust VRAM/system RAM. "
-                            f"Wait until it finishes or kill it first.")
+                    return (
+                        f"[FATAL] Another benchmark launcher is already running "
+                        f"(PID {pid}, started {started}). Parallel runs load/unload "
+                        f"models against each other and exhaust VRAM/system RAM. "
+                        f"Wait until it finishes or kill it first."
+                    )
         except (OSError, ValueError, KeyError):
             pass  # corrupt or unreadable lock file -> treat as stale
         except psutil.Error:
             pass  # process vanished while checking -> stale
     try:
         with open(lock_path, "w", encoding="utf-8") as f:
-            json.dump({"pid": os.getpid(),
-                       "started": datetime.now().isoformat(timespec="seconds")}, f)
+            json.dump({"pid": os.getpid(), "started": datetime.now().isoformat(timespec="seconds")}, f)
     except OSError as e:
         print(f"  [WARN] Cannot write lock file {lock_path}: {e}")
     return None
@@ -492,19 +515,19 @@ print(f"[INFO] Repository root:        {PROJECT_ROOT}")
 # Classification: coding / math / knowledge / agentic
 # Mirrors CAT_WEIGHTS in benchmark_config.py (updated 2026-07-11)
 CUSTOM_BENCHMARKS: list[BenchmarkDef] = [
-    {"key": "1", "name": "DS1000",         "category": "coding",    "file": "data_science.jsonl"},
-    {"key": "2", "name": "CoderEval",       "category": "coding",    "file": "codereval_selfcontained.jsonl"},
+    {"key": "1", "name": "DS1000", "category": "coding", "file": "data_science.jsonl"},
+    {"key": "2", "name": "CoderEval", "category": "coding", "file": "codereval_selfcontained.jsonl"},
 ]
 EVALPLUS_BENCHMARKS: list[BenchmarkDef] = [
-    {"key": "3", "name": "HumanEval+",      "category": "coding",    "dataset": "humaneval"},
-    {"key": "4", "name": "MBPP+",           "category": "coding",    "dataset": "mbpp"},
+    {"key": "3", "name": "HumanEval+", "category": "coding", "dataset": "humaneval"},
+    {"key": "4", "name": "MBPP+", "category": "coding", "dataset": "mbpp"},
 ]
 LMEVAL_BENCHMARKS: list[BenchmarkDef] = [
-    {"key": "5", "name": "ARC-Challenge",   "category": "knowledge", "task": "arc_challenge_chat"},
-    {"key": "6", "name": "HellaSwag",       "category": "knowledge", "task": "hellaswag_gen", "min_limit": 100},
-    {"key": "7", "name": "TruthfulQA",      "category": "knowledge", "task": "truthfulqa_gen"},
-    {"key": "8", "name": "IFEval",          "category": "agentic",   "task": "ifeval"},
-    {"key": "9", "name": "MATH-500",        "category": "math",      "task": "minerva_math500", "timeout_mult": 3},
+    {"key": "5", "name": "ARC-Challenge", "category": "knowledge", "task": "arc_challenge_chat"},
+    {"key": "6", "name": "HellaSwag", "category": "knowledge", "task": "hellaswag_gen", "min_limit": 100},
+    {"key": "7", "name": "TruthfulQA", "category": "knowledge", "task": "truthfulqa_gen"},
+    {"key": "8", "name": "IFEval", "category": "agentic", "task": "ifeval"},
+    {"key": "9", "name": "MATH-500", "category": "math", "task": "minerva_math500", "timeout_mult": 3},
 ]
 
 # MMLU-Pro 14 Subsets (lm_eval individual tasks) - removed in v13: too expensive
@@ -523,13 +546,14 @@ ALL_BENCH_NAMES = sorted(BENCH_LOOKUP.keys())
 SAFE_CONTEXT_FALLBACK: dict[str, int] = {
     "kimi-linear-48b-a3b-instruct": 131072,  # 1M native → extreme VRAM
     "kimi-linear-reap-35b-a3b-instruct-i1": 131072,
-    "north-mini-code-1.0": 131072,     # 256K native → KV-quant inkompatibel
+    "north-mini-code-1.0": 131072,  # 256K native → KV-quant inkompatibel
     "ministral-3-14b-instruct-2512": 65536,
 }
 
 # Cached registry data
 _REGISTRY_DATA: dict[str, dict[str, Any]] | None = None
 _REGISTRY_NORM: dict[str, str] | None = None
+
 
 def _load_registry_for_context() -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     global _REGISTRY_DATA, _REGISTRY_NORM
@@ -549,6 +573,7 @@ def _load_registry_for_context() -> tuple[dict[str, dict[str, Any]], dict[str, s
     try:
         from ruamel.yaml import YAML
         from ruamel.yaml.error import YAMLError
+
         y = YAML()
         y.preserve_quotes = True
         with open(rpath, encoding="utf-8") as f:
@@ -617,11 +642,7 @@ def _resolve_num_parallel(sample_size: int, provider_context: ProviderContext | 
     request when it advertises a smaller safe concurrency limit.
     """
     desired = 1 if sample_size <= 5 else 3
-    capabilities = (
-        provider_context.capabilities
-        if provider_context is not None
-        else get_provider_capabilities()
-    )
+    capabilities = provider_context.capabilities if provider_context is not None else get_provider_capabilities()
     max_parallel = capabilities.max_parallel
     if isinstance(max_parallel, int) and max_parallel > 0:
         return min(desired, max_parallel)
@@ -631,6 +652,7 @@ def _resolve_num_parallel(sample_size: int, provider_context: ProviderContext | 
 def _model_family(model_identifier: str) -> str:
     """Extract model family (without publisher prefix) for deduplication."""
     return model_identifier.replace("\\", "/").split("/")[-1].lower()
+
 
 def resolve_models(available_models: list[dict[str, Any]], model_arg: str | None) -> list[dict[str, Any]] | None:
     # Code-Review 2026-07-18 §4.1: EXCLUDE_KEYWORDS filtering is already
@@ -671,14 +693,12 @@ def resolve_models(available_models: list[dict[str, Any]], model_arg: str | None
 
     # Single model: try exact match first (prevent substring collision)
     model_arg_lower = model_arg.lower()
-    exact = [m for m in filtered if m["key"].lower() == model_arg_lower
-             or m["display"].lower() == model_arg_lower]
+    exact = [m for m in filtered if m["key"].lower() == model_arg_lower or m["display"].lower() == model_arg_lower]
     if exact:
         return exact
 
     # Fallback to keyword match
-    matches = [m for m in filtered if model_arg_lower in m["key"].lower()
-               or model_arg_lower in m["display"].lower()]
+    matches = [m for m in filtered if model_arg_lower in m["key"].lower() or model_arg_lower in m["display"].lower()]
     if matches:
         return matches
 
@@ -797,9 +817,12 @@ def _provider_child_environment(provider_context: ProviderContext) -> dict[str, 
     enabled.  The project nevertheless uses the explicit user-owned token so
     LM Studio, evalplus, lm-eval, and tool-eval all exercise the same auth path.
     """
-    child_env = {**os.environ, "LLM_PROVIDER": provider_context.name,
-                 "LLM_API_BASE": provider_context.base_url,
-                 "PYTHONIOENCODING": "utf-8"}
+    child_env = {
+        **os.environ,
+        "LLM_PROVIDER": provider_context.name,
+        "LLM_API_BASE": provider_context.base_url,
+        "PYTHONIOENCODING": "utf-8",
+    }
     token = _local_openai_auth_token()
     if token:
         child_env["OPENAI_API_KEY"] = token
@@ -808,13 +831,16 @@ def _provider_child_environment(provider_context: ProviderContext) -> dict[str, 
         child_env["TOOL_EVAL_API_KEY"] = token
     return child_env
 
+
 def _derive_category(bench_name: str) -> str:
     """Map a benchmark name to its config category ("coding", "math", ...)."""
     bench_name_lower = (bench_name or "").lower()
-    categories = {"coding": {"ds1000", "codereval", "humaneval", "mbpp"},
-                  "math": {"math-500", "math"},
-                  "knowledge": {"arc", "hellaswag", "truthfulqa"},
-                  "agentic": {"ifeval", "agentic"}}
+    categories = {
+        "coding": {"ds1000", "codereval", "humaneval", "mbpp"},
+        "math": {"math-500", "math"},
+        "knowledge": {"arc", "hellaswag", "truthfulqa"},
+        "agentic": {"ifeval", "agentic"},
+    }
     for cat, keywords in categories.items():
         if any(kw in bench_name_lower for kw in keywords):
             return cat
@@ -829,8 +855,12 @@ def _evaluation_summary(model_identifier: str, category: str) -> str:
     Instruct-Fallback, "thinking-default" = Thinking-Fallback im --thinking-Lauf).
     """
     cfg = get_model_config(model_identifier, category=category, is_thinking_enabled=IS_THINKING_ENABLED)
-    parts = [f"temp={cfg.get('temperature')}", f"top_p={cfg.get('top_p')}",
-             f"max_tokens={cfg.get('max_tokens')}", f"thinking={cfg.get('enable_thinking')}"]
+    parts = [
+        f"temp={cfg.get('temperature')}",
+        f"top_p={cfg.get('top_p')}",
+        f"max_tokens={cfg.get('max_tokens')}",
+        f"thinking={cfg.get('enable_thinking')}",
+    ]
     if cfg.get("top_k") is not None:
         parts.append(f"top_k={cfg['top_k']}")
     if cfg.get("min_p") is not None:
@@ -918,20 +948,73 @@ def _get_evaluation_parameters(model_identifier: str, bench_name: str = "") -> d
     return generation_parameters
 
 
+def _resolved_task_samples(
+    task_name: str,
+    samples: dict[str, list[int]] | None,
+) -> list[int] | None:
+    """Resolve one task's --samples indices, sorted ascending.
+
+    lm-eval walks the sampled docs in ascending dataset order (lm_eval
+    api/task.py doc_iterator: "x for i, x in enumerate(...) if i in samples")
+    and recovers the logged doc_id via indices[position] (lm_eval
+    evaluator.py), so unsorted indices would misattribute the logged doc_id
+    values; the launcher therefore sorts the selection before it reaches the
+    command line. lm-eval treats a falsy samples list as "no selection" and
+    would drive the FULL dataset, so an empty or otherwise invalid selection
+    fails closed here instead of at run time.
+    """
+    if samples is None:
+        return None
+    indices = samples.get(task_name)
+    if indices is None:
+        return None
+    if not indices or any(not isinstance(value, int) or isinstance(value, bool) or value < 0 for value in indices):
+        raise ValueError(f"--samples for task {task_name} must be a non-empty list of non-negative ints")
+    if len(set(indices)) != len(indices):
+        raise ValueError(f"--samples for task {task_name} must not contain duplicate indices")
+    return sorted(indices)
+
+
+def _lmeval_selection_args(
+    task_name: str,
+    limit: int | None,
+    task_samples: list[int] | None,
+) -> tuple[list[str], int]:
+    """Doc-selection CLI args plus the number of docs they drive.
+
+    lm-eval rejects --limit together with --samples ("Either 'limit' or
+    'samples' must be None"), so both given is a ValueError here instead of a
+    silent override; neither given fails closed as well because lm-eval would
+    otherwise evaluate the full dataset.
+    """
+    if task_samples is not None:
+        if limit is not None:
+            raise ValueError(f"--limit and --samples are mutually exclusive for task {task_name}")
+        return ["--samples", json.dumps({task_name: task_samples})], len(task_samples)
+    if limit is None:
+        raise ValueError(f"task {task_name} has neither --limit nor --samples")
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError(f"--limit for task {task_name} must be a positive int")
+    return ["--limit", str(limit)], limit
+
+
 def _build_lmeval_cmd(
     model_identifier: str,
     api_model: str,
     subset_task: str,
-    per_limit: int,
+    per_limit: int | None,
     output_dir: str,
     bench_name: str = "",
     num_parallel: int = 1,
     provider_context: ProviderContext | None = None,
+    samples: dict[str, list[int]] | None = None,
 ) -> list[str]:
     """Like run_lmeval(), but returns the cmd list instead of executing it.
-    
+
     Used by run_agentic() for per-scenario lm_eval invocations.
     Mirrors the same --model_args / --generation_parameters split as run_lmeval().
+    With samples for the task, --samples replaces --limit (both is a
+    ValueError; see _lmeval_selection_args).
     """
     gptoss = _is_gptoss_model(model_identifier)
     context = provider_context or get_provider_context()
@@ -952,21 +1035,39 @@ def _build_lmeval_cmd(
         if eos_str:
             model_settings["eos_string"] = eos_str
     # Generation params go to --generation_parameters (overrides YAML generation_parameters via merge)
-    generation_parameters_keys = {"max_tokens", "max_thinking_tokens", "temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty",
-                       "until", "chat_template_kwargs", "reasoning", "reasoning_effort"}
+    generation_parameters_keys = {
+        "max_tokens",
+        "max_thinking_tokens",
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        "presence_penalty",
+        "repetition_penalty",
+        "until",
+        "chat_template_kwargs",
+        "reasoning",
+        "reasoning_effort",
+    }
     generation_parameters = {
         k: v
         for k, v in _effective_generation_parameters(evaluation_parameters).items()
         if k in generation_parameters_keys
     }
     model_args = json.dumps(model_settings, ensure_ascii=False)
+    selection_args, _ = _lmeval_selection_args(subset_task, per_limit, _resolved_task_samples(subset_task, samples))
     cmd = [
-        sys.executable, LMEVAL_RUNNER,
-        "--model", "benchmarks-chat-completions",
-        "--model_args", model_args,
-        "--tasks", subset_task,
-        "--limit", str(per_limit),
-        "--output_path", output_dir,
+        sys.executable,
+        LMEVAL_RUNNER,
+        "--model",
+        "benchmarks-chat-completions",
+        "--model_args",
+        model_args,
+        "--tasks",
+        subset_task,
+        *selection_args,
+        "--output_path",
+        output_dir,
         "--apply_chat_template",
         "--log_samples",
     ]
@@ -985,9 +1086,12 @@ def _parse_subset_score(sub_output_dir: str, subset_task: str) -> float | None:
                     with open(os.path.join(sub, fname), encoding="utf-8") as f:
                         data = json.load(f)
                     td = data.get("results", {}).get(subset_task, {})
-                    for metric in ["exact_match,remove_whitespace",
-                                   "exact_match,custom-extract",
-                                   "bleu_acc,none", "rouge1_acc,none"]:
+                    for metric in [
+                        "exact_match,remove_whitespace",
+                        "exact_match,custom-extract",
+                        "bleu_acc,none",
+                        "rouge1_acc,none",
+                    ]:
                         if metric in td:
                             sub_score = td[metric]
                             break
@@ -1023,11 +1127,7 @@ def _ensure_model_still_loaded(
     model is still loaded. If not, transparently reload it. This avoids
     silent crashes when a sub-process accidentally unloads the model.
     """
-    capabilities = (
-        provider_context.capabilities
-        if provider_context is not None
-        else get_provider_capabilities()
-    )
+    capabilities = provider_context.capabilities if provider_context is not None else get_provider_capabilities()
     if not capabilities.can_report_current_model:
         if not is_model_ready(timeout=60):
             label = f" after {bench_name}" if bench_name else ""
@@ -1087,12 +1187,17 @@ def run_custom_benchmark(
     print(f"\n{'=' * 60}\n  >>> Custom: {bench['name']} / {model_display}")
     api_model = model_info.get("_api_model") or model_identifier
     cmd = [
-        sys.executable, CUSTOM_BENCHMARK_SCRIPT,
+        sys.executable,
+        CUSTOM_BENCHMARK_SCRIPT,
         "--non-interactive",
-        "--model-key", model_identifier,
-        "--api-model", api_model,
-        "--sample-size", str(sample_size),
-        "--benchmark", bench["name"],
+        "--model-key",
+        model_identifier,
+        "--api-model",
+        api_model,
+        "--sample-size",
+        str(sample_size),
+        "--benchmark",
+        bench["name"],
     ]
     if seed is not None:
         cmd.extend(["--seed", str(seed)])
@@ -1111,8 +1216,9 @@ def run_custom_benchmark(
     # Most reasoning and Mamba models cannot combine constrained decoding with
     # thinking. GLM-4.7 is the documented exception: its native template and
     # LM Studio's reasoning parser keep thinking separate from JSON content.
-    if ((_is_reasoning_model(model_identifier) and not _is_glm_47_model(model_identifier))
-            or _is_mamba_model(model_identifier)):
+    if (_is_reasoning_model(model_identifier) and not _is_glm_47_model(model_identifier)) or _is_mamba_model(
+        model_identifier
+    ):
         cmd.append("--no-structured-output")
         is_structured_output_disabled = True
     # Fallback: retry with --no-structured-output on channel error (see below)
@@ -1147,9 +1253,11 @@ def run_custom_benchmark(
     executed_ids: list[str] | None = None
     if selected_task_ids is not None:
         marker = next(
-            (line[len("[MANIFEST_TASK_IDS] "):]
-             for line in full_output.splitlines()
-             if line.startswith("[MANIFEST_TASK_IDS] ")),
+            (
+                line[len("[MANIFEST_TASK_IDS] ") :]
+                for line in full_output.splitlines()
+                if line.startswith("[MANIFEST_TASK_IDS] ")
+            ),
             None,
         )
         try:
@@ -1170,11 +1278,16 @@ def run_custom_benchmark(
     # "Channel Error" (see custom_benchmark.py run benchmark loop).
     if not is_structured_output_disabled and "[CHANNEL-ERROR]" in (result.stdout or ""):
         print("  [INFO] Channel-Error detected - retrying with --no-structured-output")
-        return run_custom_benchmark(model_info, bench, sample_size=sample_size,
-                                   seed=seed, is_structured_output_disabled=True,
-                                   should_keep_response=should_keep_response,
-                                   provider_context=context,
-                                   selected_task_ids=selected_task_ids)
+        return run_custom_benchmark(
+            model_info,
+            bench,
+            sample_size=sample_size,
+            seed=seed,
+            is_structured_output_disabled=True,
+            should_keep_response=should_keep_response,
+            provider_context=context,
+            selected_task_ids=selected_task_ids,
+        )
     if result.returncode != 0:
         print(f"  [ERROR] Returncode {result.returncode}")
         print(stderr_text[-500:])
@@ -1206,6 +1319,7 @@ def run_custom_benchmark(
 #   3. evalplus.evaluate -> differential testing with plus_input
 # Uses evalplus-native datasets (humanEval, mbpp).
 # Returns: dict with pipeline="evalplus", score pass@1 (0-1).
+
 
 class _WindowsSignalShim:
     """No-op stand-in for the `signal` module attribute lookups evalplus uses.
@@ -1252,6 +1366,7 @@ def run_evalplus(
     if os.name == "nt":
         try:
             from evalplus.gen.util import openai_request as _evalplus_openai_request
+
             _evalplus_openai_request.signal = _WindowsSignalShim()
         except ImportError:
             pass
@@ -1265,6 +1380,7 @@ def run_evalplus(
 
     # ── Load dataset & randomly sample tasks ─────────────────
     from evalplus.data import get_human_eval_plus, get_mbpp_plus
+
     dataset_fn = get_human_eval_plus if dataset == "humaneval" else get_mbpp_plus
     all_tasks = dataset_fn()
     task_ids = sorted(all_tasks.keys(), key=lambda k: int(k.split("/")[1]))
@@ -1322,6 +1438,7 @@ def run_evalplus(
 
     # Delete old .jsonl/.raw.jsonl to prevent accumulation across runs
     import glob as _glob
+
     for old_f in _glob.glob(os.path.join(out_dir, "*.jsonl")):
         try:
             os.remove(old_f)
@@ -1340,6 +1457,7 @@ def run_evalplus(
     from contextlib import redirect_stdout
 
     from evalplus.codegen import sanitize as _evalplus_sanitize
+
     _total_tasks = len(filtered_tasks)
     # Progress live via StringIO-Polling (Punkt 2b): evalplus schreibt die
     # Samples-Datei inkrementell, aber der Datei-Polling-Ansatz zeigte den
@@ -1378,12 +1496,8 @@ def run_evalplus(
     def _codegen_wrapper() -> None:
         with redirect_stdout(codegen_buf):
             if num_parallel > 1:
-                with ThreadPoolExecutor(max_workers=num_parallel,
-                                        thread_name_prefix="evalplus") as pool:
-                    futures = [
-                        pool.submit(_gen_one_task, tid, task)
-                        for tid, task in filtered_tasks.items()
-                    ]
+                with ThreadPoolExecutor(max_workers=num_parallel, thread_name_prefix="evalplus") as pool:
+                    futures = [pool.submit(_gen_one_task, tid, task) for tid, task in filtered_tasks.items()]
                     for fut in futures:
                         fut.result()
             else:
@@ -1392,8 +1506,10 @@ def run_evalplus(
                 # name, not the filtered task mapping used for a sample.
                 for task_id, task in filtered_tasks.items():
                     _gen_one_task(task_id, task)
+
     def _codegen_progress() -> None:
         import sys as _sys
+
         dots_printed = [0]
         while dots_printed[0] < _total_tasks:
             time.sleep(2)
@@ -1402,6 +1518,7 @@ def run_evalplus(
                 print(f"  [{'.' * done}{' ' * (_total_tasks - done)}] {done}/{_total_tasks}", end="\r")
                 _sys.stdout.flush()
                 dots_printed[0] = done
+
     progress_thread = threading.Thread(target=_codegen_progress, daemon=True)
     executor = ThreadPoolExecutor(max_workers=1)
     future = executor.submit(_codegen_wrapper)
@@ -1432,6 +1549,7 @@ def run_evalplus(
     # Delete old eval_results, otherwise evalplus interactively asks to overwrite
     eval_results_pattern = os.path.join(os.path.dirname(samples_path), "*.eval_results.json")
     import glob
+
     for old_result in glob.glob(eval_results_pattern):
         try:
             os.remove(old_result)
@@ -1445,18 +1563,27 @@ def run_evalplus(
     # bewertet. Output-Format ist identisch zur evalplus-CLI.
     print(f"  [evaluate] {dataset} ({n_select} tasks) ...")
     evalplus_subset_script = os.path.join(_SRC_DIR, "evalplus_subset_eval.py")
-    evalplus_memory_limit = int(os.environ.get("EVALPLUS_MAX_MEMORY_BYTES", str(2 * 1024 ** 3)))
+    evalplus_memory_limit = int(os.environ.get("EVALPLUS_MAX_MEMORY_BYTES", str(2 * 1024**3)))
     if evalplus_memory_limit <= 0:
         raise ValueError("EVALPLUS_MAX_MEMORY_BYTES must be positive")
     r2 = run_bounded_subprocess(
-        [sys.executable, evalplus_subset_script,
-         "--dataset", dataset,
-         "--samples", samples_path,
-         "--parallel", str(num_parallel)],
-        capture_output=True, text=True, timeout=eval_timeout,
+        [
+            sys.executable,
+            evalplus_subset_script,
+            "--dataset",
+            dataset,
+            "--samples",
+            samples_path,
+            "--parallel",
+            str(num_parallel),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=eval_timeout,
         memory_limit_bytes=evalplus_memory_limit,
         max_processes=min(16, max(4, num_parallel + 2)),
-        encoding="utf-8", errors="replace"
+        encoding="utf-8",
+        errors="replace",
     )
     eval_out = r2.stdout[-500:] if r2.stdout else ""
     eval_out = "\n".join(line for line in eval_out.split("\n") if "Skipping" not in line and "WARNING" not in line)
@@ -1490,10 +1617,16 @@ def run_evalplus(
             )
     elapsed = time.time() - t0
     print(f"  [OK] {bench['name']} done ({elapsed:.0f}s)")
-    return {"pipeline": "evalplus", "bench": bench["name"], "category": bench.get("category", ""),
-            "model": model_display,
-            "samples": samples_path, "score": score, "thinking": IS_THINKING_ENABLED,
-            "selected_ids": list(filtered_tasks)}
+    return {
+        "pipeline": "evalplus",
+        "bench": bench["name"],
+        "category": bench.get("category", ""),
+        "model": model_display,
+        "samples": samples_path,
+        "score": score,
+        "thinking": IS_THINKING_ENABLED,
+        "selected_ids": list(filtered_tasks),
+    }
 
 
 # ── Pipeline 3/4: LM-Eval (ARC, HellaSwag, TruthfulQA, MATH-500, BBH) ─
@@ -1505,8 +1638,16 @@ def _verify_lmeval_sample_log(
     output_dir: str,
     task_name: str,
     expected_doc_ids: list[str],
+    ordered: bool = True,
 ) -> list[str]:
-    """Fail unless lm-eval logged exactly the doc indices bound by Variant B."""
+    """Fail unless lm-eval logged exactly the doc indices bound by the manifest.
+
+    ordered=True (the --limit contract) binds the log order as well.
+    ordered=False (the --samples contract) compares the ids as a multiset
+    because lm-eval's doc_iterator walks the sampled docs in ascending
+    dataset order regardless of the order the indices were passed, so the
+    log order need not match the manifest's frozen selection order.
+    """
     sample_files = [
         os.path.join(directory, name)
         for directory, _subdirs, names in os.walk(output_dir)
@@ -1514,9 +1655,7 @@ def _verify_lmeval_sample_log(
         if name.startswith(f"samples_{task_name}_") and name.endswith(".jsonl")
     ]
     if len(sample_files) != 1:
-        raise ValueError(
-            f"comparison manifest expected one fresh lm_eval sample log; found {len(sample_files)}"
-        )
+        raise ValueError(f"comparison manifest expected one fresh lm_eval sample log; found {len(sample_files)}")
     actual_doc_ids: list[str] = []
     with open(sample_files[0], encoding="utf-8") as samples_file:
         for line_number, line in enumerate(samples_file, 1):
@@ -1526,7 +1665,11 @@ def _verify_lmeval_sample_log(
             if not isinstance(sample_record, dict) or "doc_id" not in sample_record:
                 raise ValueError(f"lm_eval sample log row {line_number} has no doc_id")
             actual_doc_ids.append(f"doc:{sample_record['doc_id']}")
-    if actual_doc_ids != expected_doc_ids:
+    if ordered:
+        matches = actual_doc_ids == expected_doc_ids
+    else:
+        matches = sorted(actual_doc_ids) == sorted(expected_doc_ids)
+    if not matches:
         raise ValueError(
             "lm_eval executed document IDs differ from comparison manifest: "
             f"expected={expected_doc_ids}, actual={actual_doc_ids}"
@@ -1537,11 +1680,12 @@ def _verify_lmeval_sample_log(
 def run_lmeval(
     model_info: AvailableModelInfo,
     bench: BenchmarkDef,
-    limit: int = 5,
+    limit: int | None = 5,
     is_reasoning_model: bool = False,
     num_parallel: int = 1,
     provider_context: ProviderContext | None = None,
     selected_doc_ids: list[str] | None = None,
+    samples: dict[str, list[int]] | None = None,
 ) -> PipelineResult | None:
     model_identifier = model_info.get("registry_key", model_info["key"])
     model_display = model_info["display"]
@@ -1602,8 +1746,20 @@ def run_lmeval(
             model_settings["eos_string"] = eos_str
             print(f"  [CFG] eos_string={eos_str!r} (Task {task_name} hat keine until-Stops)")
     # Gen_kwargs keys that should override YAML generation_kwargs per request.
-    generation_parameters_keys = {"max_tokens", "max_thinking_tokens", "temperature", "top_p", "top_k", "min_p", "presence_penalty", "repetition_penalty",
-                       "until", "chat_template_kwargs", "reasoning", "reasoning_effort"}
+    generation_parameters_keys = {
+        "max_tokens",
+        "max_thinking_tokens",
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        "presence_penalty",
+        "repetition_penalty",
+        "until",
+        "chat_template_kwargs",
+        "reasoning",
+        "reasoning_effort",
+    }
     generation_parameters = {
         k: v
         for k, v in _effective_generation_parameters(evaluation_parameters).items()
@@ -1611,13 +1767,20 @@ def run_lmeval(
     }
     print(f"  {_evaluation_summary(model_identifier, _derive_category(bench['name']))}")
     model_args = json.dumps(model_settings, ensure_ascii=False)
+    task_samples = _resolved_task_samples(task_name, samples)
+    selection_args, selection_doc_count = _lmeval_selection_args(task_name, limit, task_samples)
     cmd = [
-        sys.executable, LMEVAL_RUNNER,
-        "--model", "benchmarks-chat-completions",
-        "--model_args", model_args,
-        "--tasks", task_name,
-        "--limit", str(limit),
-        "--output_path", output_dir,
+        sys.executable,
+        LMEVAL_RUNNER,
+        "--model",
+        "benchmarks-chat-completions",
+        "--model_args",
+        model_args,
+        "--tasks",
+        task_name,
+        *selection_args,
+        "--output_path",
+        output_dir,
         "--apply_chat_template",
         "--log_samples",
     ]
@@ -1625,8 +1788,10 @@ def run_lmeval(
         cmd.extend(["--gen_kwargs", json.dumps(generation_parameters, ensure_ascii=False)])
     # Prio: custom YAML überschreibt built-in (inkl. MATH-500 V2.0 statt V3.0)
     yaml_path = None
-    for p in [os.path.join(LMEVAL_TASKS_DIR, f"{task_name}.yaml"),
-              os.path.join(LMEVAL_TASKS_DIR, task_name, f"{task_name}.yaml")]:
+    for p in [
+        os.path.join(LMEVAL_TASKS_DIR, f"{task_name}.yaml"),
+        os.path.join(LMEVAL_TASKS_DIR, task_name, f"{task_name}.yaml"),
+    ]:
         if os.path.exists(p):
             yaml_path = p
             break
@@ -1635,7 +1800,7 @@ def run_lmeval(
         cmd.extend(["--include_path", os.path.dirname(yaml_path)])
 
     lm_env = _provider_child_environment(context)
-    limit_scale = max(1.0, limit / 5.0)
+    limit_scale = max(1.0, selection_doc_count / 5.0)
     lmeval_base = PIPELINE_TIMEOUTS["lmeval_base"]
     base_timeout = (lmeval_base * 2 if is_reasoning_model else lmeval_base) * limit_scale
     timeout_mult = bench.get("timeout_mult", 1)
@@ -1643,16 +1808,25 @@ def run_lmeval(
     elapsed = 0.0
     stderr = ""
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, encoding="utf-8", errors="replace", env=lm_env)
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=lm_env,
+        )
         stdout_lines = []
         stderr_lines = []
         stdout_stream = proc.stdout
         stderr_stream = proc.stderr
         if stdout_stream is None or stderr_stream is None:
             raise RuntimeError("lm_eval process did not provide its requested output pipes")
+
         def _stream_stdout() -> None:
             import re as _re
+
             progress_re = _re.compile(r"(\d+)/(\d+)")
             last_bar_len = [0]
             for line in iter(stdout_stream.readline, ""):
@@ -1673,9 +1847,11 @@ def run_lmeval(
                     stripped = line.rstrip()
                     if stripped:
                         print(f"  {stripped}")
+
         def _collect_stderr() -> None:
             for line in iter(stderr_stream.readline, ""):
                 stderr_lines.append(line)  # noqa: PERF402 - false positive: kein list-Copy-Muster
+
         tout = threading.Thread(target=_stream_stdout, daemon=True)
         terr = threading.Thread(target=_collect_stderr, daemon=True)
         tout.start()
@@ -1689,12 +1865,16 @@ def run_lmeval(
             print(f"  [WARN] lm_eval returncode={proc.returncode}")
             if stderr:
                 if "peg-native" in stderr or "does not match the expected peg" in stderr:
-                    print("  [WARN] Bekannter Engine-Fehler (llama.cpp #20260): "
-                          "post-generation PEG-Parser lehnt Modellausgabe ab "
-                          "(HTTP 500 'peg-native format').")
-                    print("  [WARN] Dieser Lauf hat keine eos_string-Stops an die Engine gesendet "
-                          "(Task-YAML ohne 'until'); der GGUF-EOS-Fallback greift ab "
-                          "dem nächsten Start automatisch.")
+                    print(
+                        "  [WARN] Bekannter Engine-Fehler (llama.cpp #20260): "
+                        "post-generation PEG-Parser lehnt Modellausgabe ab "
+                        "(HTTP 500 'peg-native format')."
+                    )
+                    print(
+                        "  [WARN] Dieser Lauf hat keine eos_string-Stops an die Engine gesendet "
+                        "(Task-YAML ohne 'until'); der GGUF-EOS-Fallback greift ab "
+                        "dem nächsten Start automatisch."
+                    )
                     print(f"  [WARN] stderr-Kurzfassung ({len(stderr)} chars total):")
                     for line in stderr.split("\n")[:12]:
                         print(f"    | {line}")
@@ -1733,14 +1913,18 @@ def run_lmeval(
                     data = json.load(f)
                 task_data = data.get("results", {}).get(task_name, {})
                 if task_data:
-                    for metric in ["exact_match,custom-extract",
-                                "bleu_acc,none", "rouge1_acc,none",
-                               "exact_match,remove_whitespace",
-                               "exact_match,none", "math_verify,none",
-                               "inst_level_loose_acc,none",
-                               "inst_level_strict_acc,none",
-                               "prompt_level_loose_acc,none",
-                               "prompt_level_strict_acc,none"]:
+                    for metric in [
+                        "exact_match,custom-extract",
+                        "bleu_acc,none",
+                        "rouge1_acc,none",
+                        "exact_match,remove_whitespace",
+                        "exact_match,none",
+                        "math_verify,none",
+                        "inst_level_loose_acc,none",
+                        "inst_level_strict_acc,none",
+                        "prompt_level_loose_acc,none",
+                        "prompt_level_strict_acc,none",
+                    ]:
                         if metric in task_data:
                             score = task_data[metric]
                             break
@@ -1751,11 +1935,22 @@ def run_lmeval(
     except (OSError, json.JSONDecodeError, KeyError, ValueError) as e:
         print(f"  [WARN] lm_eval score parsing: {e}")
 
-    result: PipelineResult = {"pipeline": "lmeval", "bench": bench["name"], "category": bench.get("category", ""),
-                              "model": model_display,
-                              "score": score, "thinking": IS_THINKING_ENABLED}
+    result: PipelineResult = {
+        "pipeline": "lmeval",
+        "bench": bench["name"],
+        "category": bench.get("category", ""),
+        "model": model_display,
+        "score": score,
+        "thinking": IS_THINKING_ENABLED,
+    }
     if selected_doc_ids is not None:
-        actual_doc_ids = _verify_lmeval_sample_log(output_dir, task_name, selected_doc_ids)
+        # lm-eval logs the driven docs in ascending dataset order
+        # (doc_iterator), not in the manifest's selection order, so the
+        # samples mode compares the ids as a multiset; the --limit path
+        # keeps its strict order check.
+        actual_doc_ids = _verify_lmeval_sample_log(
+            output_dir, task_name, selected_doc_ids, ordered=task_samples is None
+        )
         result["selected_ids"] = actual_doc_ids
     return result
 
@@ -1768,6 +1963,7 @@ def run_lmeval(
 # und kann bei Bedarf aufgerufen werden mit:
 #     python Archiv/run_mmlupro_benchmark.py --model <key> --sample-size 14
 # Siehe Code-Review_2026-07-12.md §3.1 D4 für Details.
+
 
 # ── Pipeline 4/4: Agentic (tool-eval-bench) ───────────────────
 # Starts tool_eval_bench as module (-m) with a random
@@ -1822,11 +2018,16 @@ def run_agentic(
     agentic_runner = os.path.join(SRC_DIR, "tools", "tool_eval_bench_runner.py")
     context = provider_context or get_provider_context()
     cmd = [
-        sys.executable, agentic_runner,
-        "--base-url", context.base_url,
-        "--scenarios", *selected,
-        "--json-file", json_path,
-        "--timeout", str(PIPELINE_TIMEOUTS["agentic_scenario"]),
+        sys.executable,
+        agentic_runner,
+        "--base-url",
+        context.base_url,
+        "--scenarios",
+        *selected,
+        "--json-file",
+        json_path,
+        "--timeout",
+        str(PIPELINE_TIMEOUTS["agentic_scenario"]),
         "--no-live",
     ]
 
@@ -1840,8 +2041,7 @@ def run_agentic(
     stderr_lines: list[str] = []
     try:
         proc = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            encoding="utf-8", errors="replace", env=lm_env
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", env=lm_env
         )
 
         def _stream_stdout(out_list: list[str]) -> None:
@@ -1907,31 +2107,50 @@ def run_agentic(
     if selected_task_ids is not None:
         scores_meta = data.get("scores", {}) if isinstance(data, dict) else {}
         scenario_results = scores_meta.get("scenario_results", []) if isinstance(scores_meta, dict) else []
-        actual_ids = [
-            row.get("scenario_id")
-            for row in scenario_results
-            if isinstance(row, dict) and isinstance(row.get("scenario_id"), str)
-        ] if isinstance(scenario_results, list) else []
+        actual_ids = (
+            [
+                row.get("scenario_id")
+                for row in scenario_results
+                if isinstance(row, dict) and isinstance(row.get("scenario_id"), str)
+            ]
+            if isinstance(scenario_results, list)
+            else []
+        )
         if not run_succeeded or len(actual_ids) != len(selected) or set(actual_ids) != set(selected):
             raise ValueError(
                 "Agentic run did not verify the comparison-manifest scenario IDs: "
                 f"expected={selected}, actual={actual_ids}, succeeded={run_succeeded}"
             )
 
-    return {"pipeline": "agentic", "bench": "Agentic", "category": "agentic",
-            "model": model_display,
-            "score": score, "thinking": IS_THINKING_ENABLED,
-            "selected_ids": list(selected)}
+    return {
+        "pipeline": "agentic",
+        "bench": "Agentic",
+        "category": "agentic",
+        "model": model_display,
+        "score": score,
+        "thinking": IS_THINKING_ENABLED,
+        "selected_ids": list(selected),
+    }
 
 
-def save_summary_csv(results: list[dict[str, Any]], model_info: dict[str, Any] | None = None,
-                     sample_size: int = 20, seed: str = "", exclude_benchmarks: str = "",
-                     no_structured_output: str = "", no_unload_between: str = "") -> Any:
+def save_summary_csv(
+    results: list[dict[str, Any]],
+    model_info: dict[str, Any] | None = None,
+    sample_size: int = 20,
+    seed: str = "",
+    exclude_benchmarks: str = "",
+    no_structured_output: str = "",
+    no_unload_between: str = "",
+) -> Any:
     """Legacy - forwards to csv_writer."""
     return csv_writer.write_accumulative_summary(
-        results, model_info or {},
-        sample_size=sample_size, seed=seed, exclude_benchmarks=exclude_benchmarks,
-        no_structured_output=no_structured_output, no_unload_between=no_unload_between,
+        results,
+        model_info or {},
+        sample_size=sample_size,
+        seed=seed,
+        exclude_benchmarks=exclude_benchmarks,
+        no_structured_output=no_structured_output,
+        no_unload_between=no_unload_between,
         base_dir=PROJECT_ROOT,
     )
 
@@ -1947,34 +2166,58 @@ def save_summary_csv(results: list[dict[str, Any]], model_info: dict[str, Any] |
 
 # YAML-Schlüssel -> CLI-Dest. Mehrere Aliase erlaubt (kebab/snake).
 RUN_SPEC_DEST_MAP = {
-    "provider": "provider", "api_base": "api_base", "api-base": "api_base",
-    "sample_size": "sample_size", "sample-size": "sample_size",
-    "model": "model", "models": "model",
-    "benchmark": "benchmarks", "benchmarks": "benchmarks",
+    "provider": "provider",
+    "api_base": "api_base",
+    "api-base": "api_base",
+    "sample_size": "sample_size",
+    "sample-size": "sample_size",
+    "model": "model",
+    "models": "model",
+    "benchmark": "benchmarks",
+    "benchmarks": "benchmarks",
     "seed": "seed",
     "thinking": "thinking",
-    "agentic_mode": "agentic_mode", "agentic-mode": "agentic_mode",
-    "exclude_benchmarks": "exclude_benchmarks", "exclude-benchmarks": "exclude_benchmarks",
-    "no_structured_output": "no_structured_output", "no-structured-output": "no_structured_output",
-    "unload_between": "unload_between", "unload-between": "unload_between",
-    "keep_response": "keep_response", "keep-response": "keep_response",
-    "comparison_manifest": "comparison_manifest", "comparison-manifest": "comparison_manifest",
+    "agentic_mode": "agentic_mode",
+    "agentic-mode": "agentic_mode",
+    "exclude_benchmarks": "exclude_benchmarks",
+    "exclude-benchmarks": "exclude_benchmarks",
+    "no_structured_output": "no_structured_output",
+    "no-structured-output": "no_structured_output",
+    "unload_between": "unload_between",
+    "unload-between": "unload_between",
+    "keep_response": "keep_response",
+    "keep-response": "keep_response",
+    "comparison_manifest": "comparison_manifest",
+    "comparison-manifest": "comparison_manifest",
 }
 
 # YAML-Schlüssel, die Listen erlauben (Liste -> Komma-String).
-_RUN_SPEC_CSV_KEYS = {"model", "models", "benchmark", "benchmarks",
-                      "exclude_benchmarks", "exclude-benchmarks"}
+_RUN_SPEC_CSV_KEYS = {"model", "models", "benchmark", "benchmarks", "exclude_benchmarks", "exclude-benchmarks"}
 # YAML-Schlüssel, die als Boolean erwartet werden.
-_RUN_SPEC_BOOL_KEYS = {"thinking", "unload_between", "unload-between",
-                       "no_structured_output", "no-structured-output",
-                       "keep_response", "keep-response"}
+_RUN_SPEC_BOOL_KEYS = {
+    "thinking",
+    "unload_between",
+    "unload-between",
+    "no_structured_output",
+    "no-structured-output",
+    "keep_response",
+    "keep-response",
+}
 
 # CLI-Defaults je Dest - für Precedence-Check (CLI explizit > YAML).
 RUN_SPEC_PARSER_DEFAULTS: dict[str, Any] = {
-    "provider": None, "api_base": None,
-    "sample_size": 20, "model": None, "benchmarks": None, "seed": None,
-    "thinking": False, "agentic_mode": "random", "exclude_benchmarks": None,
-    "no_structured_output": False, "unload_between": False, "keep_response": False,
+    "provider": None,
+    "api_base": None,
+    "sample_size": 20,
+    "model": None,
+    "benchmarks": None,
+    "seed": None,
+    "thinking": False,
+    "agentic_mode": "random",
+    "exclude_benchmarks": None,
+    "no_structured_output": False,
+    "unload_between": False,
+    "keep_response": False,
     "comparison_manifest": None,
 }
 
@@ -2045,8 +2288,7 @@ def _load_run_spec(path: str) -> dict[str, Any]:
     return spec
 
 
-def _validate_run_spec_selections(spec: dict[str, Any],
-                                  available_models: list[dict[str, Any]]) -> dict[str, Any]:
+def _validate_run_spec_selections(spec: dict[str, Any], available_models: list[dict[str, Any]]) -> dict[str, Any]:
     """Benchmark-/Modell-Namen aus der Run-Spec gegen bekannte Namen validieren (Warn bei Treffer-ern.Unbekannt)."""
     # Benchmarks
     if spec.get("benchmarks"):
@@ -2064,8 +2306,7 @@ def _validate_run_spec_selections(spec: dict[str, Any],
     return spec
 
 
-def _apply_run_spec(args: Any, spec: dict[str, Any],
-                    explicit_dests: set[str] | None = None) -> Any:
+def _apply_run_spec(args: Any, spec: dict[str, Any], explicit_dests: set[str] | None = None) -> Any:
     """Rechne Run-Spec in das Namespace-Objekt ein.
 
     Precedence: CLI (explizit gesetzt) > YAML > Defaults.
@@ -2091,6 +2332,7 @@ def _run_spec_yaml() -> Any:
     """Lazy-Lazy-Import von PyYAML (nur nötig wenn --run-spec benutzt wird)."""
     try:
         import yaml
+
         return yaml
     except ImportError:
         print("[ERROR] PyYAML benötigt für --run-spec (pip install pyyaml).")
@@ -2101,41 +2343,95 @@ def _run_spec_yaml() -> Any:
 
 # Argument-Definitionen, geteilt zwischen Haupt- und Probe-Parser.
 _LAUNCHER_ARG_SPECS: list[tuple[tuple[str, ...], dict[str, Any]]] = [
-    (("--provider",), {"type": str, "default": None,
-                       "help": "Inference backend (llama_cpp, lmstudio, ...); default $env:LLM_PROVIDER"}),
-    (("--api-base",), {"type": str, "default": None,
-                       "help": "OpenAI-compatible provider base URL; default $env:LLM_API_BASE"}),
-    (("--sample-size", "-s"), {"type": int, "default": 20,
-                               "help": "Tasks per benchmark (default: 20)"}),
-    (("--model", "-m"), {"type": str, "default": None,
-                         "help": "Model selection: number(s) like '20', '1,3,5', '1-5', name or 'all'"}),
-    (("--benchmarks", "-b"), {"type": str, "default": None,
-                              "help": "Benchmark selection: number(s), name(s) or 'all'"}),
-    (("--thinking",), {"action": "store_true",
-                       "help": "Force-enable thinking mode for reasoning models on all pipelines (default: off)"}),
-    (("--seed",), {"type": int, "default": None,
-                   "help": "Random seed for reproducible task selection (passed to custom benchmarks)"}),
-    (("--agentic-mode",), {"type": str, "default": "random", "choices": ["random", "safety"],
-                           "help": "Agentic scenario selection: 'random' (all 69) or 'safety' (13 Category-K)"}),
-    (("--exclude-benchmarks", "-x"), {"type": str, "default": None,
-                                      "help": "Comma-separated benchmark names to exclude (e.g. 'MATH-500')"}),
-    (("--no-structured-output",), {"action": "store_true",
-                                   "help": "Disable structured JSON output in custom benchmarks (fallback to regex)"}),
-    (("--unload-between",), {"action": "store_true",
-                             "help": "Reload model between benchmarks (default: keep loaded). "
-                                     "Use if KV-cache/GPU memory degradation occurs."}),
-    (("--keep-response",), {"action": "store_true",
-                            "help": "Write the full LLM response to per-task CSVs (default: truncated to 200 chars, see W1 in Code-Review_2026-07-12.md)"}),
-    (("--comparison-manifest",), {"type": str, "default": None,
-                                   "help": "Require a Variant-B manifest covering one benchmark from each pipeline"}),
+    (
+        ("--provider",),
+        {
+            "type": str,
+            "default": None,
+            "help": "Inference backend (llama_cpp, lmstudio, ...); default $env:LLM_PROVIDER",
+        },
+    ),
+    (
+        ("--api-base",),
+        {"type": str, "default": None, "help": "OpenAI-compatible provider base URL; default $env:LLM_API_BASE"},
+    ),
+    (("--sample-size", "-s"), {"type": int, "default": 20, "help": "Tasks per benchmark (default: 20)"}),
+    (
+        ("--model", "-m"),
+        {"type": str, "default": None, "help": "Model selection: number(s) like '20', '1,3,5', '1-5', name or 'all'"},
+    ),
+    (
+        ("--benchmarks", "-b"),
+        {"type": str, "default": None, "help": "Benchmark selection: number(s), name(s) or 'all'"},
+    ),
+    (
+        ("--thinking",),
+        {
+            "action": "store_true",
+            "help": "Force-enable thinking mode for reasoning models on all pipelines (default: off)",
+        },
+    ),
+    (
+        ("--seed",),
+        {
+            "type": int,
+            "default": None,
+            "help": "Random seed for reproducible task selection (passed to custom benchmarks)",
+        },
+    ),
+    (
+        ("--agentic-mode",),
+        {
+            "type": str,
+            "default": "random",
+            "choices": ["random", "safety"],
+            "help": "Agentic scenario selection: 'random' (all 69) or 'safety' (13 Category-K)",
+        },
+    ),
+    (
+        ("--exclude-benchmarks", "-x"),
+        {"type": str, "default": None, "help": "Comma-separated benchmark names to exclude (e.g. 'MATH-500')"},
+    ),
+    (
+        ("--no-structured-output",),
+        {"action": "store_true", "help": "Disable structured JSON output in custom benchmarks (fallback to regex)"},
+    ),
+    (
+        ("--unload-between",),
+        {
+            "action": "store_true",
+            "help": "Reload model between benchmarks (default: keep loaded). "
+            "Use if KV-cache/GPU memory degradation occurs.",
+        },
+    ),
+    (
+        ("--keep-response",),
+        {
+            "action": "store_true",
+            "help": "Write the full LLM response to per-task CSVs (default: truncated to 200 chars, see W1 in Code-Review_2026-07-12.md)",
+        },
+    ),
+    (
+        ("--comparison-manifest",),
+        {
+            "type": str,
+            "default": None,
+            "help": "Require a Variant-B manifest covering one benchmark from each pipeline",
+        },
+    ),
 ]
 
 
 def _build_launcher_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Unified Benchmark Launcher v13")
-    parser.add_argument("--run-spec", "--config", type=str, default=None,
-                        metavar="YAML",
-                        help="Run-Spec (run.yaml): models/benchmarks/seed/... - CLI flags override YAML")
+    parser.add_argument(
+        "--run-spec",
+        "--config",
+        type=str,
+        default=None,
+        metavar="YAML",
+        help="Run-Spec (run.yaml): models/benchmarks/seed/... - CLI flags override YAML",
+    )
     for names, kwargs in _LAUNCHER_ARG_SPECS:
         parser.add_argument(*names, **kwargs)
     return parser
@@ -2199,7 +2495,9 @@ def _parse_args(argv: list[str] | None = None) -> tuple[Any, str]:
     print(f"  SampleSize: {args.sample_size}")
     if args.thinking:
         print("  Thinking mode: ON (reasoning models, force-enabled via --thinking)")
-    print("  Pipelines: Custom (DS1000/CoderEval), EvalPlus, LM-Eval (ARC/HS/TQA/IFEval/M500), Agentic (tool-eval-bench)")
+    print(
+        "  Pipelines: Custom (DS1000/CoderEval), EvalPlus, LM-Eval (ARC/HS/TQA/IFEval/M500), Agentic (tool-eval-bench)"
+    )
     print("  CSV-Format: csv_writer (; Delimiter, utf-8)")
     print("=" * 60)
     return args, _version
@@ -2268,9 +2566,7 @@ def _start_proxy_if_needed(models: list[AvailableModelInfo], benchmarks: list[Be
     """Phase 2c: LM-Eval-Proxy starten falls Reasoning-Modell + lm_eval-Benchmarks."""
     lmeval_names = {b["name"] for b in LMEVAL_BENCHMARKS}
     has_lmeval = any(b["name"] in lmeval_names for b in benchmarks)
-    has_reasoning = any(
-        _is_reasoning_model(m.get("registry_key", m["key"])) for m in models
-    )
+    has_reasoning = any(_is_reasoning_model(m.get("registry_key", m["key"])) for m in models)
     if has_lmeval and has_reasoning:
         _start_lmeval_proxy()
 
@@ -2286,8 +2582,10 @@ def _check_registry_for_model(model_identifier: str, model_display: str) -> bool
         matched_key = match.key
         reasoning_val = registry[matched_key].get("reasoning")
         if reasoning_val is None:
-            print(f"\n  [ERROR] {model_display}: reasoning-Feld fehlt - "
-                  "`python registry_tool.py sync` ausführen. Überspringe.")
+            print(
+                f"\n  [ERROR] {model_display}: reasoning-Feld fehlt - "
+                "`python registry_tool.py sync` ausführen. Überspringe."
+            )
             return None
 
         caps = registry[matched_key].get("capabilities")
@@ -2305,6 +2603,7 @@ def _check_registry_for_model(model_identifier: str, model_display: str) -> bool
         tpl = None
         try:
             from registry_tool import _load_blueprints
+
             bp_def = _load_blueprints().get(bp)
             tpl = resolve_template(registry[matched_key], bp_def, model_identifier)
         except ImportError:
@@ -2313,6 +2612,7 @@ def _check_registry_for_model(model_identifier: str, model_display: str) -> bool
             tpl = registry[matched_key].get("template")
         if tpl:
             from registry_tool import TEMPLATE_DIR
+
             if not (TEMPLATE_DIR / tpl).exists():
                 print(f"\n  [WARN] {model_display}: template='{tpl}' -> Datei nicht gefunden")
                 return None
@@ -2416,11 +2716,7 @@ def _run_benchmarks_for_model(
     # contain only the family base and must not discard the quantization.
     model_load_key = model_info["key"]
 
-    capabilities = (
-        context.capabilities
-        if provider_context is not None
-        else get_provider_capabilities()
-    )
+    capabilities = context.capabilities if provider_context is not None else get_provider_capabilities()
     if args.unload_between and not capabilities.can_unload_models:
         print("  [ERROR] --unload-between wird vom gewählten Provider nicht unterstützt.")
         return model_results
@@ -2428,23 +2724,24 @@ def _run_benchmarks_for_model(
     for bidx, bench in enumerate(benchmarks):
         bname = bench["name"]
         pipeline_entries = comparison_manifest.get("pipelines", {}) if comparison_manifest else {}
-        pipeline_for_benchmark = next(
-            (
-                pipeline
-                for pipeline, entry in pipeline_entries.items()
-                if isinstance(entry, dict)
-                and str(entry.get("benchmark", "")).casefold() == bname.casefold()
-            ),
-            None,
-        ) if isinstance(pipeline_entries, dict) else None
+        pipeline_for_benchmark = (
+            next(
+                (
+                    pipeline
+                    for pipeline, entry in pipeline_entries.items()
+                    if isinstance(entry, dict) and str(entry.get("benchmark", "")).casefold() == bname.casefold()
+                ),
+                None,
+            )
+            if isinstance(pipeline_entries, dict)
+            else None
+        )
         expected_ids: list[str] | None = None
         if pipeline_for_benchmark is not None:
             entry = pipeline_entries[pipeline_for_benchmark]
             selected = entry.get("selected_ids")
             if not isinstance(selected, list) or any(not isinstance(item, str) for item in selected):
-                raise ValueError(
-                    f"comparison manifest has invalid selected_ids for {pipeline_for_benchmark}"
-                )
+                raise ValueError(f"comparison manifest has invalid selected_ids for {pipeline_for_benchmark}")
             expected_ids = selected
 
         if args.unload_between and bidx > 0:
@@ -2473,29 +2770,48 @@ def _run_benchmarks_for_model(
                 print(f"  [PARALLEL] num_parallel={np} (SS={args.sample_size})")
 
             if bname in agentic_names:
-                result = run_agentic(model_info, limit=args.sample_size,
-                                     mode=getattr(args, "agentic_mode", "random"),
-                                     seed=args.seed,
-                                     provider_context=context,
-                                     selected_task_ids=expected_ids)
+                result = run_agentic(
+                    model_info,
+                    limit=args.sample_size,
+                    mode=getattr(args, "agentic_mode", "random"),
+                    seed=args.seed,
+                    provider_context=context,
+                    selected_task_ids=expected_ids,
+                )
             elif bname in ep_names:
-                result = run_evalplus(model_info, bench, sample_size=args.sample_size,
-                                      seed=args.seed, is_reasoning_model=is_reasoning_model,
-                                      num_parallel=np, provider_context=context,
-                                      selected_task_ids=expected_ids)
+                result = run_evalplus(
+                    model_info,
+                    bench,
+                    sample_size=args.sample_size,
+                    seed=args.seed,
+                    is_reasoning_model=is_reasoning_model,
+                    num_parallel=np,
+                    provider_context=context,
+                    selected_task_ids=expected_ids,
+                )
             elif bname in lmeval_names:
                 per_limit = max(bench.get("min_limit", 0), args.sample_size)
-                result = run_lmeval(model_info, bench, limit=per_limit,
-                                    is_reasoning_model=is_reasoning_model, num_parallel=np,
-                                    provider_context=context,
-                                    selected_doc_ids=expected_ids)
+                result = run_lmeval(
+                    model_info,
+                    bench,
+                    limit=per_limit,
+                    is_reasoning_model=is_reasoning_model,
+                    num_parallel=np,
+                    provider_context=context,
+                    selected_doc_ids=expected_ids,
+                )
 
             else:
-                result = run_custom_benchmark(model_info, bench, sample_size=args.sample_size,
-                                              seed=args.seed, is_structured_output_disabled=args.no_structured_output,
-                                              should_keep_response=args.keep_response,
-                                              provider_context=context,
-                                              selected_task_ids=expected_ids)
+                result = run_custom_benchmark(
+                    model_info,
+                    bench,
+                    sample_size=args.sample_size,
+                    seed=args.seed,
+                    is_structured_output_disabled=args.no_structured_output,
+                    should_keep_response=args.keep_response,
+                    provider_context=context,
+                    selected_task_ids=expected_ids,
+                )
 
             if result:
                 if expected_ids is not None and result.get("selected_ids") != expected_ids:
@@ -2532,7 +2848,8 @@ def _write_intermediate_summary(model_results: list[PipelineResult], model_info:
     """Zwischen-Summary pro Modell via csv_writer."""
     if model_results:
         csv_writer.write_accumulative_summary(
-            model_results, model_info,
+            model_results,
+            model_info,
             sample_size=args.sample_size,
             seed=str(args.seed or ""),
             exclude_benchmarks=args.exclude_benchmarks or "",
@@ -2552,7 +2869,9 @@ def _print_final_summary(all_summary: list[PipelineResult]) -> None:
         print(f"  [{s['pipeline']}] {s['model']} / {cat}{s['bench']}")
 
 
-def _write_consolidated_overview(all_summary: list[PipelineResult], models: list[AvailableModelInfo], args: Any) -> None:
+def _write_consolidated_overview(
+    all_summary: list[PipelineResult], models: list[AvailableModelInfo], args: Any
+) -> None:
     """Konsolidierte Übersicht (konsolidiert_aktuell.csv) bei Mehrfach-Modell-Läufen."""
     if all_summary and len(models) > 1:
         csv_writer.write_konsolidiert_aktuell(

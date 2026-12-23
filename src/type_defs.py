@@ -14,6 +14,7 @@ class ModelConfig(TypedDict):
     stop: NotRequired[list[str]]
     reasoning_effort: NotRequired[str]
     no_system_msg: NotRequired[bool]
+    seed: NotRequired[int]
     _source: NotRequired[str]
     _reasoning_template_controls: NotRequired[frozenset[str]]
 
@@ -217,3 +218,4 @@ class GenerationConfig:
     is_streaming: bool = True
     stop: list[str] | None = None
     response_format: dict[str, Any] | None = None
+    seed: int | None = None

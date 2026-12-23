@@ -1,6 +1,10 @@
 # Plattformuebergreifend deterministische Textzeilenenden.
 * text=auto eol=lf
 
+# Binaerdateien nicht normalisieren.
+*.ods binary
+*.gguf binary
+
 # Native Windows-Skripte bleiben CRLF.
 *.ps1 text eol=crlf
 *.psm1 text eol=crlf

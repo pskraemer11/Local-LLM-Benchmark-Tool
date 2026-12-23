@@ -131,18 +131,19 @@ from utils.terminal import (
 # Used to check if a model supports reasoning (thinking/instruct/unknown).
 _REGISTRY_REASONING_CACHE: dict[str, str | None] | None = None
 
+
 def _model_supports_reasoning(model_identifier: str) -> bool | None:
     """Check registry for reasoning field.
 
     Returns True (thinking), False (instruct), None (missing / unknown).
     """
     from model_registry import ModelRegistry
+
     resolved = ModelRegistry().resolve(model_identifier)
     if resolved is None:
         return None
     reasoning = resolved.entry.get("reasoning")
     return reasoning == "thinking" if reasoning in {"thinking", "instruct"} else None
-
 
 
 SRC_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -166,15 +167,10 @@ STRUCTURED_OUTPUT_SCHEMA = {
     "json_schema": {
         "name": "code_response",
         "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {
-                "code": {"type": "string"}
-            },
-            "required": ["code"]
-        }
-    }
+        "schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]},
+    },
 }
+
 
 def _can_use_structured_output(model_identifier: str | None) -> bool:
     """Whether the JSON-schema response format can be requested for a model.
@@ -252,10 +248,10 @@ MONITOR_HISTORY_MAX = 500
 MONITOR_SAMPLE_INTERVAL_S = 0.5
 
 # --- Streaming / Timeout / Retry Configuration ---
-START_TIMEOUT = 30           # max seconds until first token
-FINISH_TIMEOUT = 25          # max seconds between tokens (stall detection)
-MAX_RETRIES = 3              # max retries on API errors
-RETRY_MULTIPLIER = 1.5       # Timeout-Multiplikator pro Retry
+START_TIMEOUT = 30  # max seconds until first token
+FINISH_TIMEOUT = 25  # max seconds between tokens (stall detection)
+MAX_RETRIES = 3  # max retries on API errors
+RETRY_MULTIPLIER = 1.5  # Timeout-Multiplikator pro Retry
 # \n```\n (statt \n```) : "\n```" matcht die OEFFNUNG eines Markdown-Codeblocks
 # (Modelle wie deepseek-r1-distill-qwen-14b beginnen die Antwort mit "\n```python"),
 # schneidet die gesamte Antwort auf ~0 Tokens ab ("No code generated").
@@ -276,6 +272,7 @@ BENCHMARKS = [
 # `MODEL_CONFIG` (hier) und `_get_lmeval_params()` (im Launcher).
 # Jetzt in benchmark_config.get_model_config() vereinheitlicht (Variante C+).
 # Siehe BENCHMARK_CATEGORY_DEFAULTS + MODEL_TEMP_OVERRIDES.
+
 
 def parse_tests_field(tests_field: Any) -> list[str]:
     """Normalize the heterogeneous ``tests`` field of a benchmark task.
@@ -300,7 +297,9 @@ def parse_tests_field(tests_field: Any) -> list[str]:
     return []
 
 
-def subsample_tasks(tasks: list[dict[str, Any]], task_type: str, sample_size: int = SAMPLE_SIZE) -> list[dict[str, Any]]:
+def subsample_tasks(
+    tasks: list[dict[str, Any]], task_type: str, sample_size: int = SAMPLE_SIZE
+) -> list[dict[str, Any]]:
     """Stratified random subsampling that keeps ``_group`` balance.
 
     When tasks carry a ``_group`` field, the sample size is distributed
@@ -338,10 +337,7 @@ def _select_manifest_tasks(
     sample_size: int,
 ) -> list[dict[str, Any]]:
     """Select the exact manifest task IDs or reject a stale/incompatible manifest."""
-    by_id = {
-        canonical_task_id(task, int(task["_manifest_ordinal"])): task
-        for task in tasks
-    }
+    by_id = {canonical_task_id(task, int(task["_manifest_ordinal"])): task for task in tasks}
     if len(by_id) != len(tasks):
         raise ValueError("DS1000 task IDs are not unique; comparison manifest cannot bind them")
     if len(expected_ids) != len(set(expected_ids)) or any(task_id not in by_id for task_id in expected_ids):
@@ -364,19 +360,13 @@ def _confirmed_manifest_task_ids(
             raise ValueError("DS1000 result rows do not cover every manifest task exactly once")
         task_indexes.append(index)
     expected_indexes = list(range(1, len(tasks) + 1))
-    if (
-        sorted(task_indexes) != expected_indexes
-    ):
+    if sorted(task_indexes) != expected_indexes:
         raise ValueError("DS1000 result rows do not cover every manifest task exactly once")
     ordered_tasks = [tasks[index - 1] for index in sorted(task_indexes)]
-    actual_ids = [
-        canonical_task_id(task, int(task["_manifest_ordinal"]))
-        for task in ordered_tasks
-    ]
+    actual_ids = [canonical_task_id(task, int(task["_manifest_ordinal"])) for task in ordered_tasks]
     if actual_ids != expected_ids:
         raise ValueError(
-            "DS1000 completed task IDs differ from comparison manifest: "
-            f"expected={expected_ids}, actual={actual_ids}"
+            f"DS1000 completed task IDs differ from comparison manifest: expected={expected_ids}, actual={actual_ids}"
         )
     return actual_ids
 
@@ -439,14 +429,14 @@ class Monitor:
         try:
             util = _nvml.nvmlDeviceGetUtilizationRates(self._nvml_handle)
             mem = _nvml.nvmlDeviceGetMemoryInfo(self._nvml_handle)
-            return util.gpu, mem.used / (1024 ** 3)
+            return util.gpu, mem.used / (1024**3)
         except (_nvml.NVMLError, OSError):
             return None, None
 
     def _read_cpu_ram(self, interval: float = 0.3) -> tuple[float, float]:
         """Return (cpu_percent, ram_used_gb) sampled over ``interval`` seconds."""
         cpu = psutil.cpu_percent(interval=interval)
-        ram = psutil.virtual_memory().used / (1024 ** 3)
+        ram = psutil.virtual_memory().used / (1024**3)
         return cpu, ram
 
     def update(self) -> None:
@@ -482,7 +472,7 @@ class Monitor:
             """Background loop: sample CPU/RAM (and GPU/VRAM) peaks until stopped."""
             while self._is_sampling:
                 cpu = psutil.cpu_percent(interval=MONITOR_SAMPLE_INTERVAL_S)
-                ram = psutil.virtual_memory().used / (1024 ** 3)
+                ram = psutil.virtual_memory().used / (1024**3)
                 self._peak["cpu"] = max(self._peak["cpu"], cpu)
                 self._peak["ram"] = max(self._peak["ram"], ram)
                 if self._is_nvml_ok:
@@ -490,7 +480,7 @@ class Monitor:
                         util = _nvml.nvmlDeviceGetUtilizationRates(self._nvml_handle)
                         mem = _nvml.nvmlDeviceGetMemoryInfo(self._nvml_handle)
                         gpu_val = util.gpu
-                        vram_val = mem.used / (1024 ** 3)
+                        vram_val = mem.used / (1024**3)
                         self._peak["gpu"] = max(self._peak["gpu"], gpu_val)
                         self._peak["vram"] = max(self._peak["vram"], vram_val)
                     except (_nvml.NVMLError, OSError):
@@ -519,8 +509,8 @@ def collect_system_metrics() -> SystemMetrics:
     cpu_percent = psutil.cpu_percent(interval=0.5)
     mem = psutil.virtual_memory()
     ram_percent = mem.percent
-    ram_used_gb = mem.used / (1024 ** 3)
-    ram_total_gb = mem.total / (1024 ** 3)
+    ram_used_gb = mem.used / (1024**3)
+    ram_total_gb = mem.total / (1024**3)
     gpu_util = None
     gpu_mem_util = None
     gpu_mem_used_gb = None
@@ -528,10 +518,16 @@ def collect_system_metrics() -> SystemMetrics:
     gpu_temp = None
     try:
         r = subprocess.run(
-            ["nvidia-smi", "--query-gpu=utilization.gpu,utilization.memory,memory.used,memory.total,temperature.gpu",
-             "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=15,
-            encoding="utf-8", errors="replace"
+            [
+                "nvidia-smi",
+                "--query-gpu=utilization.gpu,utilization.memory,memory.used,memory.total,temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            encoding="utf-8",
+            errors="replace",
         )
         if r.returncode == 0 and r.stdout.strip():
             parts = [x.strip() for x in r.stdout.strip().split(",")]
@@ -546,9 +542,7 @@ def collect_system_metrics() -> SystemMetrics:
     vram_gb = None
     try:
         r = subprocess.run(
-            ["lms", "ps"],
-            capture_output=True, text=True, timeout=15,
-            encoding="utf-8", errors="replace"
+            ["lms", "ps"], capture_output=True, text=True, timeout=15, encoding="utf-8", errors="replace"
         )
         if r.returncode == 0:
             for line in r.stdout.splitlines():
@@ -653,7 +647,6 @@ def load_jsonl(filepath: str) -> list[dict[str, Any]]:
         return [json.loads(line) for line in f if line.strip()]
 
 
-
 def _reported_reasoning_tokens(usage: dict[str, Any]) -> int | None:
     """Read exact reasoning usage when the OpenAI-compatible server reports it."""
     value = reported_reasoning_tokens(usage)
@@ -700,16 +693,26 @@ def _stream_chat_completion(
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             break
-        current_start_timeout = min(start_timeout * (RETRY_MULTIPLIER ** attempt), remaining)
+        current_start_timeout = min(start_timeout * (RETRY_MULTIPLIER**attempt), remaining)
         result: dict[str, Any] = {
-            "content": "", "thinking": "", "done": False, "error": None,
-            "usage": {}, "finish_reason": None, "response": None, "violation": None,
+            "content": "",
+            "thinking": "",
+            "done": False,
+            "error": None,
+            "usage": {},
+            "finish_reason": None,
+            "response": None,
+            "violation": None,
         }
         result_lock = threading.Lock()
         cancel_event = threading.Event()
 
-        def _worker(result_lock: threading.Lock = result_lock, result: dict[str, Any] = result,
-                    cancel_event: threading.Event = cancel_event, current_start_timeout: float = current_start_timeout) -> None:
+        def _worker(
+            result_lock: threading.Lock = result_lock,
+            result: dict[str, Any] = result,
+            cancel_event: threading.Event = cancel_event,
+            current_start_timeout: float = current_start_timeout,
+        ) -> None:
             """Accumulate transport deltas and close the response at a proven cap."""
             sess = None
             resp = None
@@ -718,11 +721,21 @@ def _stream_chat_completion(
             try:
                 sess = requests.Session()
                 options = body.get("stream_options")
-                request_body = {**body, "stream": True, "stream_options": {
-                    **(options if isinstance(options, dict) else {}), "include_usage": True,
-                }}
-                resp = sess.post(url, headers=headers, json=request_body, stream=True,
-                                 timeout=(min(10, current_start_timeout), current_start_timeout))
+                request_body = {
+                    **body,
+                    "stream": True,
+                    "stream_options": {
+                        **(options if isinstance(options, dict) else {}),
+                        "include_usage": True,
+                    },
+                }
+                resp = sess.post(
+                    url,
+                    headers=headers,
+                    json=request_body,
+                    stream=True,
+                    timeout=(min(10, current_start_timeout), current_start_timeout),
+                )
                 with result_lock:
                     result["response"] = resp
                 resp.raise_for_status()
@@ -758,16 +771,20 @@ def _stream_chat_completion(
                         result["content"] += content_delta
                         result["thinking"] += reasoning_delta
                         result["violation"] = generation_usage_violation(
-                            body, result["usage"], reasoning_budget=reasoning_budget,
+                            body,
+                            result["usage"],
+                            reasoning_budget=reasoning_budget,
                         )
                         if repetition:
                             result["error_type"] = "repetition_loop"
                             result["error"] = "Four consecutive substantial output blocks repeated"
                         count = result["usage"].get("completion_tokens")
                         at_limit = (
-                            isinstance(max_tokens_requested, int) and not isinstance(max_tokens_requested, bool)
+                            isinstance(max_tokens_requested, int)
+                            and not isinstance(max_tokens_requested, bool)
                             and max_tokens_requested > 0
-                            and isinstance(count, int) and not isinstance(count, bool)
+                            and isinstance(count, int)
+                            and not isinstance(count, bool)
                             and count >= max_tokens_requested
                         )
                         if at_limit:
@@ -786,7 +803,14 @@ def _stream_chat_completion(
                             result["error"] = "Four consecutive substantial output blocks repeated"
                     cancel_event.set()
                     _cancel_stream_response(resp)
-            except (requests.exceptions.RequestException, ConnectionError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+            except (
+                requests.exceptions.RequestException,
+                ConnectionError,
+                TimeoutError,
+                ValueError,
+                KeyError,
+                TypeError,
+            ) as exc:
                 err_text = str(exc)
                 response = getattr(exc, "response", None)
                 if response is not None:
@@ -854,18 +878,30 @@ def _stream_chat_completion(
         thinking_tokens = exact_reasoning if exact_reasoning is not None else len(thinking.split()) + thinking_estimate
         tokens_in = int(usage.get("prompt_tokens", 0))
         reported_output = usage.get("completion_tokens")
-        tokens_out = reported_output if isinstance(reported_output, int) else len((raw_content + " " + thinking).split())
+        tokens_out = (
+            reported_output if isinstance(reported_output, int) else len((raw_content + " " + thinking).split())
+        )
         tps = tokens_out / elapsed if elapsed > 0 else 0
         truncated = finish_reason == "length"
         if violation is not None:
-            return None, elapsed, tokens_in, tokens_out, tps, thinking_tokens, True, violation.error_type, violation.detail
+            return (
+                None,
+                elapsed,
+                tokens_in,
+                tokens_out,
+                tps,
+                thinking_tokens,
+                True,
+                violation.error_type,
+                violation.detail,
+            )
         if terminal_error:
             return None, elapsed, tokens_in, tokens_out, tps, thinking_tokens, True, terminal_error, error_detail
         if stop_reason:
             return None, elapsed, tokens_in, tokens_out, tps, thinking_tokens, True, "timeout", stop_reason
         if error_detail:
             if not raw_content and not thinking and attempt < max_retries - 1 and time.monotonic() < deadline:
-                time.sleep(min(2 ** attempt, max(0, deadline - time.monotonic())))
+                time.sleep(min(2**attempt, max(0, deadline - time.monotonic())))
                 continue
             return None, elapsed, tokens_in, tokens_out, tps, thinking_tokens, False, "api_error", error_detail
         return content, elapsed, tokens_in, tokens_out, tps, thinking_tokens, truncated, None, None
@@ -934,8 +970,10 @@ def strip_thinking_tokens(text: str | None) -> tuple[str | None, int]:
     cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL).strip()
     # If thinking tags consumed the entire response, warn
     if estimated_tokens > 0 and (not cleaned or len(cleaned) < 10):
-        warn(f"Thinking tokens consumed entire response ({estimated_tokens} tok estimated). "
-              f"Model may need enable_thinking=False in MODEL_CONFIG.")
+        warn(
+            f"Thinking tokens consumed entire response ({estimated_tokens} tok estimated). "
+            f"Model may need enable_thinking=False in MODEL_CONFIG."
+        )
     return cleaned, estimated_tokens
 
 
@@ -1018,13 +1056,14 @@ def _supports_chat_template_kwargs(model_identifier: str | None) -> bool:
     return bool(config.get("_reasoning_template_controls"))
 
 
-
 def _is_glm_47_model(model_identifier: str | None) -> bool:
     """Identify GLM-4.7-Flash/REAP, not the separate GLM-4.6V family."""
     return bool(model_identifier and "glm-4.7" in model_identifier.lower())
 
 
-def generate_answer(cfg: GenerationConfig) -> tuple[str | None, float, int, int, float, int, bool, str | None, str | None]:
+def generate_answer(
+    cfg: GenerationConfig,
+) -> tuple[str | None, float, int, int, float, int, bool, str | None, str | None]:
     """Send one chat-completions request (streaming first, then fallback).
 
     Builds the request body from ``cfg``, including thinking control via
@@ -1055,7 +1094,10 @@ def generate_answer(cfg: GenerationConfig) -> tuple[str | None, float, int, int,
         value = getattr(cfg, key, None)
         if value is not None:
             body[key] = value
-    if cfg.max_thinking_tokens is not None and "gpt-oss" in (cfg.native_model_identifier or cfg.model_identifier or "").lower():
+    if (
+        cfg.max_thinking_tokens is not None
+        and "gpt-oss" in (cfg.native_model_identifier or cfg.model_identifier or "").lower()
+    ):
         body["max_thinking_tokens"] = cfg.max_thinking_tokens
     # Resolve against the canonical native identity before substituting the
     # serving-instance alias into the wire payload.
@@ -1071,6 +1113,13 @@ def generate_answer(cfg: GenerationConfig) -> tuple[str | None, float, int, int,
         body["stop"] = cfg.stop
     if cfg.response_format is not None:
         body["response_format"] = cfg.response_format
+    if cfg.seed is not None:
+        # Pin server-side sampling per request; bool is excluded because it is
+        # an int subclass in Python but never a meaningful seed.
+        if isinstance(cfg.seed, int) and not isinstance(cfg.seed, bool):
+            body["seed"] = cfg.seed
+        else:
+            warn(f"Ignoring invalid seed {cfg.seed!r}: request seed must be an int")
     url = f"{get_api_base()}/chat/completions"
     headers = {"Content-Type": "application/json"}
     auth_token = os.environ.get("LMS_OpenAI_AUTH_TOKEN") or os.environ.get("LMS_OPENAI_AUTH_TOKEN")
@@ -1080,7 +1129,11 @@ def generate_answer(cfg: GenerationConfig) -> tuple[str | None, float, int, int,
     stream_metrics = (0.0, 0, 0, 0, False)
     if cfg.is_streaming:
         content, elapsed, t_in, t_out, tps, think_tok, truncated, err_type, err_detail = _stream_chat_completion(
-            url, headers, body, total_timeout=cfg.timeout, reasoning_budget=cfg.max_thinking_tokens,
+            url,
+            headers,
+            body,
+            total_timeout=cfg.timeout,
+            reasoning_budget=cfg.max_thinking_tokens,
         )
         if err_type in TERMINAL_GENERATION_ERRORS:
             return content, elapsed, t_in, t_out, tps, think_tok, truncated, err_type, err_detail
@@ -1117,7 +1170,10 @@ def generate_answer(cfg: GenerationConfig) -> tuple[str | None, float, int, int,
     start = time.time()
     try:
         content, t_in, t_out, think_tok, truncated = _non_streaming_fallback(
-            url, {**body, "stream": False}, cfg.timeout, headers=headers,
+            url,
+            {**body, "stream": False},
+            cfg.timeout,
+            headers=headers,
             reasoning_budget=cfg.max_thinking_tokens,
         )
     except GenerationLimitError as exc:
@@ -1127,10 +1183,30 @@ def generate_answer(cfg: GenerationConfig) -> tuple[str | None, float, int, int,
         t_in = prompt_count if isinstance(prompt_count, int) and not isinstance(prompt_count, bool) else 0
         t_out = completion_count if isinstance(completion_count, int) and not isinstance(completion_count, bool) else 0
         think_tok = _reported_reasoning_tokens(exc.usage) or 0
-        return None, elapsed, t_in, t_out, t_out / elapsed if elapsed > 0 else 0, think_tok, True, exc.violation.error_type, exc.violation.detail
+        return (
+            None,
+            elapsed,
+            t_in,
+            t_out,
+            t_out / elapsed if elapsed > 0 else 0,
+            think_tok,
+            True,
+            exc.violation.error_type,
+            exc.violation.detail,
+        )
     elapsed = time.time() - start
     if cfg.max_tokens and t_out > cfg.max_tokens:
-        return None, elapsed, t_in, t_out, 0, think_tok, True, "output_budget_exceeded", "Server exceeded requested max_tokens"
+        return (
+            None,
+            elapsed,
+            t_in,
+            t_out,
+            0,
+            think_tok,
+            True,
+            "output_budget_exceeded",
+            "Server exceeded requested max_tokens",
+        )
     if content is not None:
         if streamed_reasoning_only:
             stream_elapsed, stream_t_in, stream_t_out, stream_think, stream_truncated = stream_metrics
@@ -1176,8 +1252,7 @@ def classify_output(code: str, response: str, is_structured: bool, entry_point: 
                 status = "json_invalid"
             else:
                 if isinstance(parsed, dict) and (
-                    parsed.get("code")
-                    or (parsed.get("name") == "code" and parsed.get("content"))
+                    parsed.get("code") or (parsed.get("name") == "code" and parsed.get("content"))
                 ):
                     status = "json_ok"
                 else:
@@ -1235,8 +1310,8 @@ def extract_code(text: str | None, is_structured: bool = False) -> str:
     # Try alternative code-block delimiters (Granite sometimes uses
     # single backticks or no language tag)
     alt_patterns = [
-        r"```\s*\n(.*?)```",                  # no language tag
-        r"`{3,}\w*\s*(.*?)`{3,}",            # 3+ backticks
+        r"```\s*\n(.*?)```",  # no language tag
+        r"`{3,}\w*\s*(.*?)`{3,}",  # 3+ backticks
     ]
     for alt in alt_patterns:
         m = [match.group(1) for match in re.finditer(alt, text, re.DOTALL)]
@@ -1289,9 +1364,7 @@ def _repair_indentation(code: str, max_iter: int = 10) -> str:
     except/finally and comment-only bodies (pass insertion). Used for
     bare-statement and Granite-style outputs extracted by extract_code().
     """
-    _BLOCK_HEADER = re.compile(
-        r"^(?:def |class |if |elif |else:|for |while |with |try:|except(?: |:)|finally:)"
-    )
+    _BLOCK_HEADER = re.compile(r"^(?:def |class |if |elif |else:|for |while |with |try:|except(?: |:)|finally:)")
     _TOP_LEVEL = re.compile(r"^(?:def |class |async\s+def )")
     for _ in range(max_iter):
         try:
@@ -1338,8 +1411,9 @@ def _repair_indentation(code: str, max_iter: int = 10) -> str:
                 j = i + 1
                 while j < len(result) and not result[j].strip():
                     j += 1
-                has_body = j < len(result) and (result[j].startswith(("    ", "\t"))
-                                                 or _is_bare_statement(result[j].strip()))
+                has_body = j < len(result) and (
+                    result[j].startswith(("    ", "\t")) or _is_bare_statement(result[j].strip())
+                )
                 if not has_body:
                     indent = len(line) - len(line.lstrip()) + 4
                     new_lines.append(" " * indent + "pass")
@@ -1350,9 +1424,7 @@ def _repair_indentation(code: str, max_iter: int = 10) -> str:
 def _is_block_header(line: str) -> bool:
     """Check whether a line is a block header without body (def, class, if, for, etc.)"""
     stripped = line.strip()
-    return bool(re.match(
-        r"^(?:def |class |if |elif |else:|for |while |with |try:|except(?: |:)|finally:)", stripped
-    ))
+    return bool(re.match(r"^(?:def |class |if |elif |else:|for |while |with |try:|except(?: |:)|finally:)", stripped))
 
 
 def _is_bare_statement(line: str) -> bool:
@@ -1405,23 +1477,31 @@ from sandbox_worker import (
 from windows_job_object import WindowsJobObject, WindowsJobObjectError
 
 SANDBOX_MEMORY_LIMIT_BYTES = 1024 * 1024 * 1024
-SANDBOX_ENV_ALLOWLIST = frozenset({
-    "COMSPEC", "LOCALAPPDATA", "NUMBER_OF_PROCESSORS", "OS", "PATH", "PATHEXT",
-    "PROCESSOR_ARCHITECTURE", "PROGRAMDATA", "PROGRAMFILES", "PROGRAMFILES(X86)",
-    "PROGRAMW6432", "SYSTEMDRIVE", "SYSTEMROOT", "USERPROFILE", "WINDIR",
-})
+SANDBOX_ENV_ALLOWLIST = frozenset(
+    {
+        "COMSPEC",
+        "LOCALAPPDATA",
+        "NUMBER_OF_PROCESSORS",
+        "OS",
+        "PATH",
+        "PATHEXT",
+        "PROCESSOR_ARCHITECTURE",
+        "PROGRAMDATA",
+        "PROGRAMFILES",
+        "PROGRAMFILES(X86)",
+        "PROGRAMW6432",
+        "SYSTEMDRIVE",
+        "SYSTEMROOT",
+        "USERPROFILE",
+        "WINDIR",
+    }
+)
 SANDBOX_SECRET_MARKERS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL")
 
 
-def _sandbox_environment(tmpdir: str) -> dict[str, str]:
-    """Build the small environment needed by local scientific libraries."""
-    env = {
-        key: value
-        for key, value in _os.environ.items()
-        if key.upper() in SANDBOX_ENV_ALLOWLIST
-        and not any(marker in key.upper() for marker in SANDBOX_SECRET_MARKERS)
-    }
-    env.update({
+def _sandbox_forced_environment(tmpdir: str) -> dict[str, str]:
+    """Environment values forced in every sandbox mode (isolation + encoding)."""
+    return {
         "PYTHONIOENCODING": "utf-8",
         "PYTHONNOUSERSITE": "1",
         "TEMP": tmpdir,
@@ -1429,7 +1509,53 @@ def _sandbox_environment(tmpdir: str) -> dict[str, str]:
         "MPLCONFIGDIR": _os.path.join(tmpdir, ".matplotlib"),
         "HF_HOME": _os.path.join(tmpdir, ".hf"),
         "MPLBACKEND": "Agg",
-    })
+    }
+
+
+def _sandbox_environment(tmpdir: str) -> dict[str, str]:
+    """Build the small environment needed by local scientific libraries."""
+    env = {
+        key: value
+        for key, value in _os.environ.items()
+        if key.upper() in SANDBOX_ENV_ALLOWLIST and not any(marker in key.upper() for marker in SANDBOX_SECRET_MARKERS)
+    }
+    env.update(_sandbox_forced_environment(tmpdir))
+    return env
+
+
+# Off mode (Design A3, Nutzer 23.12.2026) drops the Job Object memory and
+# process limits, so a runaway generation can exhaust the host. Two
+# independent variables are required: the mode flag AND the exact
+# acknowledgment token. No single inherited or misspelled variable can
+# silently disable the limits.
+SANDBOX_MODE_ENV = "BENCHMARK_SANDBOX_MODE"
+SANDBOX_ACK_ENV = "BENCHMARK_SANDBOX_ACK"
+SANDBOX_ACK_TOKEN = "unprotected-execution"  # noqa: S105 - public acknowledgment phrase, not a secret
+_SANDBOX_LIMITS_WARNING_SHOWN = False
+
+
+def _sandbox_limits_disabled() -> bool:
+    """True only when the off mode was enabled with its explicit acknowledgment."""
+    return (
+        _os.environ.get(SANDBOX_MODE_ENV, "").strip().lower() == "off"
+        and _os.environ.get(SANDBOX_ACK_ENV, "") == SANDBOX_ACK_TOKEN
+    )
+
+
+def _sandbox_environment_unprotected(tmpdir: str) -> dict[str, str]:
+    """Build the off-mode environment: inherited, minus secret-marker variables.
+
+    The off mode keeps the temp-cwd isolation and the forced values of the
+    sandbox mode, but inherits the surrounding environment so benchmark code
+    is not restricted to the sandbox allowlist. Secret-marker variables are
+    stripped with the same rule as in sandbox mode.
+    """
+    env = {
+        key: value
+        for key, value in _os.environ.items()
+        if not any(marker in key.upper() for marker in SANDBOX_SECRET_MARKERS)
+    }
+    env.update(_sandbox_forced_environment(tmpdir))
     return env
 
 
@@ -1452,7 +1578,19 @@ def _build_sandbox_script(
 
 
 def _run_sandbox(script: str, timeout: int = TIMEOUT_EXEC) -> SandboxResult:
-    """Run one JSON worker request under a Windows Job Object."""
+    """Run one JSON worker request under a Windows Job Object.
+
+    Off mode (BENCHMARK_SANDBOX_MODE=off + acknowledgment) runs the same
+    worker process, JSON protocol, timeout and temp cwd, but without the
+    Job Object limits and with the inherited environment instead of the
+    allowlist. The DS1000 official harness (ds1000_official) is not part
+    of this worker path and is never switched.
+    """
+    global _SANDBOX_LIMITS_WARNING_SHOWN
+    limits_disabled = _sandbox_limits_disabled()
+    if limits_disabled and not _SANDBOX_LIMITS_WARNING_SHOWN:
+        _SANDBOX_LIMITS_WARNING_SHOWN = True
+        warn("Sandbox Job Object limits disabled via BENCHMARK_SANDBOX_ACK; worker runs unprotected")
     with _tempfile.TemporaryDirectory(prefix="sandbox_") as _tmpdir:
         worker_path = _os.path.join(_os.path.dirname(__file__), "sandbox_worker.py")
         command = [sys.executable, "-I", "-B", "-X", "utf8", worker_path]
@@ -1460,10 +1598,13 @@ def _run_sandbox(script: str, timeout: int = TIMEOUT_EXEC) -> SandboxResult:
         job: WindowsJobObject | None = None
         if _os.name == "nt":
             creationflags = getattr(_subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
-            creationflags |= getattr(_subprocess, "CREATE_SUSPENDED", 0x00000004)
+            if not limits_disabled:
+                # CREATE_SUSPENDED only serves the Job Object assign-before-
+                # resume dance; without a job the worker must start directly.
+                creationflags |= getattr(_subprocess, "CREATE_SUSPENDED", 0x00000004)
         process = None
         try:
-            if _os.name == "nt":
+            if _os.name == "nt" and not limits_disabled:
                 job = WindowsJobObject(SANDBOX_MEMORY_LIMIT_BYTES)
             process = _subprocess.Popen(
                 command,
@@ -1471,7 +1612,7 @@ def _run_sandbox(script: str, timeout: int = TIMEOUT_EXEC) -> SandboxResult:
                 stdout=_subprocess.PIPE,
                 stderr=_subprocess.PIPE,
                 cwd=_tmpdir,
-                env=_sandbox_environment(_tmpdir),
+                env=(_sandbox_environment_unprotected(_tmpdir) if limits_disabled else _sandbox_environment(_tmpdir)),
                 creationflags=creationflags,
             )
             if job is not None:
@@ -1482,13 +1623,19 @@ def _run_sandbox(script: str, timeout: int = TIMEOUT_EXEC) -> SandboxResult:
             for line in out.splitlines():
                 if line.startswith("__SANDBOX__"):
                     try:
-                        return _json.loads(line[len("__SANDBOX__"):])
+                        return _json.loads(line[len("__SANDBOX__") :])
                     except _json.JSONDecodeError:
                         continue
             stderr = _decode_worker_output(stderr_data or b"").strip()
             if stderr:
                 return {"ok": False, "error": stderr[:300], "state": None, "passed": 0, "total": 0}
-            return {"ok": False, "error": "Sandbox worker exited without a result", "state": None, "passed": 0, "total": 0}
+            return {
+                "ok": False,
+                "error": "Sandbox worker exited without a result",
+                "state": None,
+                "passed": 0,
+                "total": 0,
+            }
         except WindowsJobObjectError as exc:
             if process is not None:
                 process.kill()
@@ -1527,6 +1674,7 @@ def exec_sandboxed(code: str, timeout: int = TIMEOUT_EXEC) -> tuple[bool, str | 
 DS1000_DIR = _os.path.join(_os.path.dirname(_os.path.dirname(__file__)), "ds1000_official")
 _TIMEOUT_DS1000 = 120  # offizielles DS1000-Timeout
 
+
 def _unwrap_solution_for_insert(solution: str, setup_code: str) -> str:
     """If exec_context has [insert] in a function block,
     and the solution defines a function, take only the body.
@@ -1548,6 +1696,7 @@ def _unwrap_solution_for_insert(solution: str, setup_code: str) -> str:
        model's function.
     """
     import re as _re
+
     # Multiple [insert] markers can appear in complex DS1000 problems
     m = _re.search(r'exec_context\s*=\s*r?"""(.*?)"""', setup_code, _re.DOTALL)
     if not m:
@@ -1580,8 +1729,7 @@ def _unwrap_solution_for_insert(solution: str, setup_code: str) -> str:
     for i, line in enumerate(sol_lines):
         stripped = line.strip()
         # Skip empty lines and pure-comment lines
-        if not stripped or stripped.startswith("#") or stripped.startswith('"""') \
-                or stripped.startswith("'''"):
+        if not stripped or stripped.startswith("#") or stripped.startswith('"""') or stripped.startswith("'''"):
             continue
         if _re.match(_BH, stripped):
             def_idx = i
@@ -1595,16 +1743,12 @@ def _unwrap_solution_for_insert(solution: str, setup_code: str) -> str:
             # Different function name → include the model's function
             # definition AND a synthetic wrapper that calls it.
             indent = "    "
-            wrapped = (
-                solution + "\n\n"
-                f"def {exec_func}(*args, **kwargs):\n"
-                f"{indent}return {sol_func}(*args, **kwargs)\n"
-            )
+            wrapped = solution + f"\n\ndef {exec_func}(*args, **kwargs):\n{indent}return {sol_func}(*args, **kwargs)\n"
             return wrapped
         # Unwrap: remove the def/class line, keep only the body.
         # Normalize indentation: find minimum indent of non-empty body lines,
         # dedent by that amount, then re-indent to 4 spaces.
-        raw_body = list(sol_lines[def_idx + 1:])
+        raw_body = list(sol_lines[def_idx + 1 :])
         while raw_body and not raw_body[0].strip():
             raw_body.pop(0)
         if not raw_body:
@@ -1626,10 +1770,7 @@ def _unwrap_solution_for_insert(solution: str, setup_code: str) -> str:
             else:
                 norm.append(line)
         # Check whether the body contains only comments/blank lines
-        has_real_stmt = any(
-            ln.strip() and not ln.strip().startswith("#")
-            for ln in norm
-        )
+        has_real_stmt = any(ln.strip() and not ln.strip().startswith("#") for ln in norm)
         if not has_real_stmt:
             return "    pass"
         return "\n".join(norm)
@@ -1643,10 +1784,8 @@ def _unwrap_solution_for_insert(solution: str, setup_code: str) -> str:
     if exec_func:
         indent = "    "
         body_lines = sol_lines
-        wrapped = (
-            f"def {exec_func}(*args, **kwargs):\n"
-            + "\n".join(indent + line if line.strip() else line
-                        for line in body_lines)
+        wrapped = f"def {exec_func}(*args, **kwargs):\n" + "\n".join(
+            indent + line if line.strip() else line for line in body_lines
         )
         return wrapped
     # Setup has no recognizable def → just indent the body.
@@ -1677,6 +1816,7 @@ def _try_ds1000_harness(generated_code: str, setup_code: str) -> tuple[float, st
     if DS1000_DIR not in sys.path:
         sys.path.insert(0, DS1000_DIR)
     from execution import check_correctness
+
     unwrapped = _unwrap_solution_for_insert(generated_code, setup_code)
     # Patch common matplotlib API incompatibilities BEFORE running the
     # harness. Some models (Granite, Qwen3.6) emit `plt.set_xticklabels(...)`
@@ -1684,11 +1824,7 @@ def _try_ds1000_harness(generated_code: str, setup_code: str) -> tuple[float, st
     # calls to `ax.set_xticklabels(...)` so the harness code doesn't
     # AttributeError. See Code-Review_2026-07-12.md §7.7.3.
     patched_code = _patch_matplotlib_compat(unwrapped)
-    test_program = (
-        setup_code + "\n"
-        + f"code = {_json.dumps(patched_code)}\n"
-        + "test_execution(code)\n"
-    )
+    test_program = setup_code + "\n" + f"code = {_json.dumps(patched_code)}\n" + "test_execution(code)\n"
     if "test_string(" in setup_code:
         test_program += "test_string(code)\n"
     result = check_correctness(test_program, timeout=_TIMEOUT_DS1000)
@@ -1697,11 +1833,7 @@ def _try_ds1000_harness(generated_code: str, setup_code: str) -> tuple[float, st
         return 1.0, "OK (DS1000-Harness)"
     # Fallback: if unwrapping did not help, try with original
     if patched_code != generated_code:
-        test_program2 = (
-            setup_code + "\n"
-            + f"code = {_json.dumps(generated_code)}\n"
-            + "test_execution(code)\n"
-        )
+        test_program2 = setup_code + "\n" + f"code = {_json.dumps(generated_code)}\n" + "test_execution(code)\n"
         result2 = check_correctness(test_program2, timeout=_TIMEOUT_DS1000)
         if result2["passed"]:
             _eval_log("DS1000-Harness: PASSED (original)")
@@ -1731,13 +1863,14 @@ def _patch_matplotlib_compat(code: str) -> str:
     if "plt." not in code:
         return code
     import re as _re
+
     # Map old -> new for the most common offenders
     patches = [
         (r"plt\.set_xticklabels\(", "plt.gca().set_xticklabels("),
         (r"plt\.set_yticklabels\(", "plt.gca().set_yticklabels("),
-        (r"plt\.set_xlabel\(",     "plt.gca().set_xlabel("),
-        (r"plt\.set_ylabel\(",     "plt.gca().set_ylabel("),
-        (r"plt\.set_title\(",      "plt.gca().set_title("),
+        (r"plt\.set_xlabel\(", "plt.gca().set_xlabel("),
+        (r"plt\.set_ylabel\(", "plt.gca().set_ylabel("),
+        (r"plt\.set_title\(", "plt.gca().set_title("),
     ]
     out = code
     for pat, repl in patches:
@@ -1745,7 +1878,9 @@ def _patch_matplotlib_compat(code: str) -> str:
     return out
 
 
-def evaluate_code(generated_code: str, entry_point: str, tests_field: Any, reference_code: str = "", setup_code: str = "") -> tuple[float, str]:
+def evaluate_code(
+    generated_code: str, entry_point: str, tests_field: Any, reference_code: str = "", setup_code: str = ""
+) -> tuple[float, str]:
     """Score generated code through one of four evaluation modes.
 
     1. Entry-point triage (CoderEval): fail early when the requested
@@ -1789,7 +1924,13 @@ def evaluate_code(generated_code: str, entry_point: str, tests_field: Any, refer
         setup_hashes = res.get("setup_state_hashes")
         ref_hashes = res.get("state_hashes")
         ref_value_keys = res.get("state_value_keys")
-        if setup_state is None or ref_state is None or setup_hashes is None or ref_hashes is None or ref_value_keys is None:
+        if (
+            setup_state is None
+            or ref_state is None
+            or setup_hashes is None
+            or ref_hashes is None
+            or ref_value_keys is None
+        ):
             return 0.0, "Reference error: namespace snapshots are missing"
         if setup_state.keys() != setup_hashes.keys() or ref_state.keys() != ref_hashes.keys():
             return 0.0, "Reference error: complete namespace hashes are missing"
@@ -1809,7 +1950,8 @@ def evaluate_code(generated_code: str, entry_point: str, tests_field: Any, refer
         # Reference outputs include both new variables and modifications to
         # setup variables. Unchanged inputs must not inflate the score.
         ref_only = {
-            k: digest for k, digest in ref_hashes.items()
+            k: digest
+            for k, digest in ref_hashes.items()
             if k in ref_value_keys and (k not in setup_hashes or digest != setup_hashes[k])
         }
 
@@ -1857,9 +1999,13 @@ def evaluate_code(generated_code: str, entry_point: str, tests_field: Any, refer
     return passed / total if total > 0 else 1.0, f"Tests: {passed}/{total}"
 
 
-def _get_model_config(model_identifier: str | None, benchmark_category: str = "coding", is_thinking_enabled: bool = False) -> ModelConfig:
+def _get_model_config(
+    model_identifier: str | None, benchmark_category: str = "coding", is_thinking_enabled: bool = False
+) -> ModelConfig:
     """Get merged config via benchmark_config.get_model_config()."""
-    return get_model_config(model_identifier or "", category=benchmark_category, is_thinking_enabled=is_thinking_enabled)
+    return get_model_config(
+        model_identifier or "", category=benchmark_category, is_thinking_enabled=is_thinking_enabled
+    )
 
 
 # ── Benchmark-Name → Kategorie-Mapping (Custom-Pipeline) ──
@@ -1875,9 +2021,15 @@ def get_benchmark_category(benchmark_name: str) -> str:
     return BENCHMARK_CATEGORY_MAP.get(benchmark_name, "coding")
 
 
-def run_task(task: dict[str, Any], task_type: str, model_identifier: str | None = None, api_model: str | None = None,
-             model_config: ModelConfig | None = None, benchmark_category: str = "coding",
-             native_model_identifier: str | None = None) -> TaskResult:
+def run_task(
+    task: dict[str, Any],
+    task_type: str,
+    model_identifier: str | None = None,
+    api_model: str | None = None,
+    model_config: ModelConfig | None = None,
+    benchmark_category: str = "coding",
+    native_model_identifier: str | None = None,
+) -> TaskResult:
     """Run a single benchmark task end-to-end and return the TaskResult.
 
     Builds the generation parameters from the merged model config,
@@ -1887,7 +2039,9 @@ def run_task(task: dict[str, Any], task_type: str, model_identifier: str | None 
     """
     prompt = task["prompt"]
     if model_config is None:
-        model_config = _get_model_config(model_identifier, benchmark_category=benchmark_category, is_thinking_enabled=IS_THINKING_MODE)
+        model_config = _get_model_config(
+            model_identifier, benchmark_category=benchmark_category, is_thinking_enabled=IS_THINKING_MODE
+        )
 
     generation_parameters = {
         "model_identifier": api_model or model_identifier,
@@ -1904,6 +2058,7 @@ def run_task(task: dict[str, Any], task_type: str, model_identifier: str | None 
         "max_thinking_tokens": model_config.get("max_thinking_tokens"),
         "stop": model_config.get("stop", STOP_TOKENS_CODING),
         "max_tokens": int(model_config.get("max_tokens", MAX_TOKENS_GENERAL)),
+        "seed": model_config.get("seed"),
     }
     runtime = model_config.get("_benchmark_runtime", {})
     if isinstance(runtime, dict):
@@ -1926,9 +2081,8 @@ def run_task(task: dict[str, Any], task_type: str, model_identifier: str | None 
     # policy.
     registry_thinking_model = _model_supports_reasoning(model_identifier or "") is True
     code_only = (
-        (bool(model_config.get("enable_thinking")) or registry_thinking_model)
-        and structured_policy != "native_channels"
-    )
+        bool(model_config.get("enable_thinking")) or registry_thinking_model
+    ) and structured_policy != "native_channels"
     if isinstance(runtime, dict) and runtime.get("prompt_suffix") == "none":
         code_only = False
 
@@ -1942,8 +2096,16 @@ def run_task(task: dict[str, Any], task_type: str, model_identifier: str | None 
         tests_field = task.get("tests", [])
         setup_code = task.get("setup_code", "")
         full_prompt = _make_codereval_prompt(prompt, entry_point, code_only=code_only)
-        result = _call_and_evaluate(full_prompt, generation_parameters, model_identifier, entry_point, tests_field, "", setup_code,
-                                    structured_policy=structured_policy)
+        result = _call_and_evaluate(
+            full_prompt,
+            generation_parameters,
+            model_identifier,
+            entry_point,
+            tests_field,
+            "",
+            setup_code,
+            structured_policy=structured_policy,
+        )
         return result
 
     elif task_type == "data_science":
@@ -1952,19 +2114,38 @@ def run_task(task: dict[str, Any], task_type: str, model_identifier: str | None 
         reference_code = task.get("reference_code", "")
         full_prompt = _make_datascience_prompt(prompt, entry_point, code_only=code_only)
         setup_code = _extract_setup_code(task, prompt, reference_code)
-        result = _call_and_evaluate(full_prompt, generation_parameters, model_identifier, entry_point, tests_field, reference_code, setup_code,
-                                    structured_policy=structured_policy)
+        result = _call_and_evaluate(
+            full_prompt,
+            generation_parameters,
+            model_identifier,
+            entry_point,
+            tests_field,
+            reference_code,
+            setup_code,
+            structured_policy=structured_policy,
+        )
         try:
             import matplotlib.pyplot as _plt
+
             _plt.close("all")
         except (ImportError, AttributeError, RuntimeError):
             pass
         return result
 
-    return {"response": None, "extracted_code": "", "score": 0.0,
-            "score_detail": f"Unknown task_type: {task_type}", "latency": 0.0,
-            "tokens_in": 0, "tokens_out": 0, "tokens_per_sec": 0, "thinking_tokens": 0,
-            "truncated": False, "output_status": "empty", "entry_point_found": None}
+    return {
+        "response": None,
+        "extracted_code": "",
+        "score": 0.0,
+        "score_detail": f"Unknown task_type: {task_type}",
+        "latency": 0.0,
+        "tokens_in": 0,
+        "tokens_out": 0,
+        "tokens_per_sec": 0,
+        "thinking_tokens": 0,
+        "truncated": False,
+        "output_status": "empty",
+        "entry_point_found": None,
+    }
 
 
 # Thinking-Modelle (enable_thinking=True) neigen dazu, statt Code eine
@@ -2048,15 +2229,9 @@ def _extract_setup_code(task: dict[str, Any], prompt: str, reference_code: str) 
                 setup_code += "\n" + prefix.strip()
             break
     setup_code = setup_code.strip()
-    agg_needed = any(kw in (setup_code + reference_code)
-                     for kw in ("matplotlib", "plt.", "seaborn"))
+    agg_needed = any(kw in (setup_code + reference_code) for kw in ("matplotlib", "plt.", "seaborn"))
     if agg_needed:
-        agg_setup = (
-            "import matplotlib\n"
-            "matplotlib.use('Agg')\n"
-            "import matplotlib.pyplot as plt\n"
-            "plt.ioff()\n"
-        )
+        agg_setup = "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\nplt.ioff()\n"
         setup_code = agg_setup + setup_code
     return setup_code
 
@@ -2070,9 +2245,16 @@ def _is_prompt_echo(response: str, prompt: str, *, min_prefix_chars: int = 120) 
     return normalized_response.startswith(normalized_prompt[:min_prefix_chars])
 
 
-def _call_and_evaluate(full_prompt: str, generation_parameters: dict[str, Any], model_identifier: str | None,
-                       entry_point: str, tests_field: list[str], reference_code: str, setup_code: str,
-                       structured_policy: Any = None) -> TaskResult:
+def _call_and_evaluate(
+    full_prompt: str,
+    generation_parameters: dict[str, Any],
+    model_identifier: str | None,
+    entry_point: str,
+    tests_field: list[str],
+    reference_code: str,
+    setup_code: str,
+    structured_policy: Any = None,
+) -> TaskResult:
     """Generate an answer, extract code, classify output and evaluate it.
 
     Wires generate_answer -> extract_code/classify_output -> evaluate_code
@@ -2087,22 +2269,34 @@ def _call_and_evaluate(full_prompt: str, generation_parameters: dict[str, Any], 
         # Direct llama.cpp and GLM-4.7 require explicit request-level opt-in.
         # Other LM Studio models retain the established strict-schema fallback.
         structured = False
-    if get_provider_name() == "llama_cpp" and os.environ.get(
-        "LLAMA_CPP_REASONING_FORMAT", "auto"
-    ).strip().lower() == "none":
+    if (
+        get_provider_name() == "llama_cpp"
+        and os.environ.get("LLAMA_CPP_REASONING_FORMAT", "auto").strip().lower() == "none"
+    ):
         structured = False
     gcfg = GenerationConfig(
-        prompt=full_prompt, **generation_parameters,
-        response_format=_structured_output_format(structured_policy) if structured else None
+        prompt=full_prompt,
+        **generation_parameters,
+        response_format=_structured_output_format(structured_policy) if structured else None,
     )
     response, latency, t_in, t_out, tps, think_tok, truncated, err_type, err_detail = generate_answer(gcfg)
     if response is None:
-        return {"response": None, "extracted_code": "", "score": 0.0,
-                "score_detail": f"Timeout/API error ({latency:.1f}s)", "latency": latency,
-                "tokens_in": t_in, "tokens_out": t_out, "tokens_per_sec": tps,
-                "thinking_tokens": think_tok, "truncated": truncated,
-                "output_status": "empty", "entry_point_found": None,
-                "error_type": err_type, "error_detail": err_detail}
+        return {
+            "response": None,
+            "extracted_code": "",
+            "score": 0.0,
+            "score_detail": f"Timeout/API error ({latency:.1f}s)",
+            "latency": latency,
+            "tokens_in": t_in,
+            "tokens_out": t_out,
+            "tokens_per_sec": tps,
+            "thinking_tokens": think_tok,
+            "truncated": truncated,
+            "output_status": "empty",
+            "entry_point_found": None,
+            "error_type": err_type,
+            "error_detail": err_detail,
+        }
     if not response and think_tok:
         detail = "No final answer content; the model emitted only a reasoning channel"
         if err_detail:
@@ -2143,10 +2337,7 @@ def _call_and_evaluate(full_prompt: str, generation_parameters: dict[str, Any], 
         if m:
             code = m.group(1).strip()
         else:
-            code = "\n".join(
-                line for line in response.strip().split("\n")
-                if _is_bare_statement(line.strip())
-            )
+            code = "\n".join(line for line in response.strip().split("\n") if _is_bare_statement(line.strip()))
     struct = classify_output(code, response or "", is_structured, entry_point)
     score, detail = evaluate_code(code, entry_point, tests_field, reference_code, setup_code=setup_code)
     if err_type is None and err_detail:
@@ -2207,7 +2398,15 @@ class _TaskProgress:
                 print()
 
 
-def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str, benchmark_name: str, monitor: Monitor, is_quiet_mode: bool = False, num_parallel: int = 1) -> tuple[list[dict[str, Any]], float | None, float, float, dict[str, Any]]:
+def benchmark_model(
+    model_info: Any,
+    tasks: list[dict[str, Any]],
+    task_type: str,
+    benchmark_name: str,
+    monitor: Monitor,
+    is_quiet_mode: bool = False,
+    num_parallel: int = 1,
+) -> tuple[list[dict[str, Any]], float | None, float, float, dict[str, Any]]:
     """Run all tasks of one benchmark against one model.
 
     Iterates the tasks with retries on API errors (Channel-Error markers
@@ -2224,13 +2423,13 @@ def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str
     """
     is_dict = isinstance(model_info, dict)
     display_name = model_info["display"] if is_dict else model_info
-    model_identifier = (
-        model_info.get("registry_key", model_info["key"]) if is_dict else model_info
-    )
+    model_identifier = model_info.get("registry_key", model_info["key"]) if is_dict else model_info
     # Prefer exact API ID, fall back to model_identifier
     api_model = model_info.get("_api_model") if is_dict else model_identifier
     benchmark_category = get_benchmark_category(benchmark_name)
-    model_config = _get_model_config(model_identifier, benchmark_category=benchmark_category, is_thinking_enabled=IS_THINKING_MODE)
+    model_config = _get_model_config(
+        model_identifier, benchmark_category=benchmark_category, is_thinking_enabled=IS_THINKING_MODE
+    )
     print(f"\n  Benchmark: {benchmark_name} ({benchmark_category})")
     print(f"  Model:     {display_name}")
     print(f"  Tasks:     {len(tasks)}")
@@ -2239,18 +2438,22 @@ def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str
     # Effektive Generations-Parameter anzeigen (Punkt 1): Quelle ist die
     # Registry-Sampling sowie Kategorie- bzw. Thinking-Fallback.
     _cfg_src = model_config.get("_source", "?")
-    print(f"  Config:    temp={model_config.get('temperature')}, "
-          f"top_p={model_config.get('top_p')}, "
-          f"top_k={model_config.get('top_k')}, "
-          f"min_p={model_config.get('min_p')}, "
-          f"max_tokens={model_config.get('max_tokens')}, "
-          f"thinking={model_config.get('enable_thinking')} (Quelle: {_cfg_src})")
+    print(
+        f"  Config:    temp={model_config.get('temperature')}, "
+        f"top_p={model_config.get('top_p')}, "
+        f"top_k={model_config.get('top_k')}, "
+        f"min_p={model_config.get('min_p')}, "
+        f"max_tokens={model_config.get('max_tokens')}, "
+        f"thinking={model_config.get('enable_thinking')} (Quelle: {_cfg_src})"
+    )
     collector = MetricsCollector()
     collector.start()
     results = []
+
     def _safe(text: str) -> str:
         """Sanitize a string for safe output (lossy UTF-8 round-trip)."""
         return str(text).encode("utf-8", errors="replace").decode("utf-8")
+
     n_tasks = len(tasks)
     native_identifier = model_identifier
     # Fortschrittsbalken statt Per-Task-Ausgabe (Punkt 2a): Details gehoeren
@@ -2267,8 +2470,14 @@ def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str
             result = None
             for attempt in range(1, MAX_RETRIES + 1):
                 try:
-                    result = run_task(task, task_type, model_identifier=model_identifier, api_model=api_model, model_config=model_config,
-                                      native_model_identifier=native_identifier)
+                    result = run_task(
+                        task,
+                        task_type,
+                        model_identifier=model_identifier,
+                        api_model=api_model,
+                        model_config=model_config,
+                        native_model_identifier=native_identifier,
+                    )
                     if result is not None and result.get("error_type") is None:
                         break
                     if result is not None and result.get("error_type") in TERMINAL_GENERATION_ERRORS:
@@ -2285,22 +2494,25 @@ def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str
                             print(f"  [CHANNEL-ERROR] {err_detail}")
                         if attempt < MAX_RETRIES:
                             warn(f"API error (Attempt {attempt}/{MAX_RETRIES}): {err_detail}")
-                            time.sleep(2 ** attempt)
+                            time.sleep(2**attempt)
                 except (requests.exceptions.RequestException, ConnectionError, TimeoutError) as e:
                     if attempt < MAX_RETRIES:
                         warn(f"Exception (Attempt {attempt}/{MAX_RETRIES}): {e}")
-                        time.sleep(2 ** attempt)
+                        time.sleep(2**attempt)
                     else:
                         error(f"Task failed ({type(e).__name__}: {e})")
                         result = {
                             "score": 0.0,
                             "score_detail": f"Error: {e}",
                             "latency": 0.0,
-                            "tokens_in": 0, "tokens_out": 0, "tokens_per_sec": 0,
+                            "tokens_in": 0,
+                            "tokens_out": 0,
+                            "tokens_per_sec": 0,
                             "thinking_tokens": 0,
                             "truncated": False,
                             "thinking_anteil": 0,
-                            "output_status": "empty", "entry_point_found": None,
+                            "output_status": "empty",
+                            "entry_point_found": None,
                             "response": None,
                         }
                 except Exception as e:
@@ -2315,11 +2527,14 @@ def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str
                         "error_type": "unexpected_exception",
                         "error_detail": detail[-8000:],
                         "latency": 0.0,
-                        "tokens_in": 0, "tokens_out": 0, "tokens_per_sec": 0,
+                        "tokens_in": 0,
+                        "tokens_out": 0,
+                        "tokens_per_sec": 0,
                         "thinking_tokens": 0,
                         "truncated": False,
                         "thinking_anteil": 0,
-                        "output_status": "empty", "entry_point_found": None,
+                        "output_status": "empty",
+                        "entry_point_found": None,
                         "response": None,
                     }
                     break
@@ -2330,18 +2545,23 @@ def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str
                     "error_type": "empty_result",
                     "error_detail": "run_task returned None after retries",
                     "latency": 0.0,
-                    "tokens_in": 0, "tokens_out": 0, "tokens_per_sec": 0,
+                    "tokens_in": 0,
+                    "tokens_out": 0,
+                    "tokens_per_sec": 0,
                     "thinking_tokens": 0,
                     "truncated": False,
                     "thinking_anteil": 0,
-                    "output_status": "empty", "entry_point_found": None,
+                    "output_status": "empty",
+                    "entry_point_found": None,
                     "response": None,
                 }
             return result
         finally:
             _progress.step()
 
-    def _finalize(result: dict[str, Any], i: int, peak: dict[str, float], before: dict[str, float], after: dict[str, float]) -> None:
+    def _finalize(
+        result: dict[str, Any], i: int, peak: dict[str, float], before: dict[str, float], after: dict[str, float]
+    ) -> None:
         """Attach index/prompt/resource metrics to one result (CSV-Details, Punkt 2a).
 
         Per-Task-Ausgabe auf dem Bildschirm ist entfernt; die Details (Score,
@@ -2360,6 +2580,7 @@ def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str
 
     if num_parallel > 1:
         from concurrent.futures import ThreadPoolExecutor
+
         before = monitor.get_snapshot()
         monitor.start_sampling()
         with ThreadPoolExecutor(max_workers=num_parallel, thread_name_prefix="bm-task") as pool:
@@ -2405,12 +2626,14 @@ def benchmark_model(model_info: Any, tasks: list[dict[str, Any]], task_type: str
     # System metrics: from per-task peak values (monitor thread, ~5Hz during inference)
     # instead of MetricsCollector (only every 10s over entire run including idle)
     _ram_total_gb = psutil.virtual_memory().total / (1073741824)
+
     def _peak_avg_max(key: str, min_val: float = 0) -> tuple[float | None, float | None]:
         """Average and max of a per-task resource metric above ``min_val``."""
         vals = [value for r in results if isinstance(value := r.get(key), (int, float)) and value > min_val]
         if not vals:
             return None, None
         return sum(vals) / len(vals), max(vals)
+
     _cpu_avg, _cpu_max = _peak_avg_max("cpu_during")
     _gpu_avg, _gpu_max = _peak_avg_max("gpu_during")
     _ram_vals = [value for r in results if isinstance(value := r.get("ram_during"), (int, float)) and value > 0]
@@ -2448,7 +2671,9 @@ def _safe_float(value: Any) -> float | None:
         return None
 
 
-def parse_resource_avgs(task_results: list[dict[str, Any]]) -> tuple[float | None, float | None, float | None, float | None]:
+def parse_resource_avgs(
+    task_results: list[dict[str, Any]],
+) -> tuple[float | None, float | None, float | None, float | None]:
     """Average CPU/RAM/GPU/VRAM "during" values across task results.
 
     Non-numeric or missing values are ignored (via _safe_float); returns
@@ -2459,18 +2684,16 @@ def parse_resource_avgs(task_results: list[dict[str, Any]]) -> tuple[float | Non
     gpu: list[float] = []
     vram: list[float] = []
     for t in task_results:
-        for buf, key in ((cpu, "cpu_during"), (ram, "ram_during"),
-                         (gpu, "gpu_during"), (vram, "vram_during")):
+        for buf, key in ((cpu, "cpu_during"), (ram, "ram_during"), (gpu, "gpu_during"), (vram, "vram_during")):
             v = _safe_float(t.get(key, 0))
             if v is not None:
                 buf.append(v)
     return (
-        sum(cpu)/len(cpu) if cpu else None,
-        sum(ram)/len(ram) if ram else None,
-        sum(gpu)/len(gpu) if gpu else None,
-        sum(vram)/len(vram) if vram else None,
+        sum(cpu) / len(cpu) if cpu else None,
+        sum(ram) / len(ram) if ram else None,
+        sum(gpu) / len(gpu) if gpu else None,
+        sum(vram) / len(vram) if vram else None,
     )
-
 
 
 def select_benchmark() -> list[dict[str, Any]]:
@@ -2542,6 +2765,7 @@ def _parse_args() -> tuple[Any, int]:
     """
     try:
         import sys as _sys
+
         reconfigure_stdout = getattr(_sys.stdout, "reconfigure", None)
         if callable(reconfigure_stdout):
             reconfigure_stdout(encoding="utf-8")
@@ -2549,29 +2773,38 @@ def _parse_args() -> tuple[Any, int]:
         # Python <3.7 or non-reconfigurable stdout (subprocess without TTY)
         pass
     import argparse as _ap
+
     _parser = _ap.ArgumentParser(description="Benchmark tool v13 (DS1000 + CoderEval)")
-    _parser.add_argument("--sample-size", type=int, default=SAMPLE_SIZE,
-                         help=f"Sample size per benchmark (default: {SAMPLE_SIZE})")
-    _parser.add_argument("--non-interactive", action="store_true",
-                         help="Skip interactive selection, run all benchmarks + models")
-    _parser.add_argument("--model-key", type=str, default=None,
-                         help="Model key for non-interactive mode")
-    _parser.add_argument("--benchmark", type=str, default=None,
-                         help="Run only this benchmark (e.g. DS1000, CoderEval)")
-    _parser.add_argument("--api-model", type=str, default=None,
-                         help="Exact model ID for API calls (from lms ps)")
-    _parser.add_argument("--qwen-prompt", action="store_true",
-                         help="Qwen3.5 compatibility: system-less prompt embedding")
-    _parser.add_argument("--thinking", action="store_true",
-                         help="Enable thinking mode for reasoning models")
-    _parser.add_argument("--seed", type=int, default=None,
-                         help="Random seed for reproducible task selection")
-    _parser.add_argument("--selected-task-ids", type=str, default=None,
-                         help="JSON array of exact task IDs supplied by a comparison manifest")
-    _parser.add_argument("--no-structured-output", action="store_true",
-                         help="Disable structured JSON output (fallback to regex code extraction)")
-    _parser.add_argument("--keep-response", action="store_true",
-                         help="Write full LLM response to per-task CSVs (default: truncated to 200 chars)")
+    _parser.add_argument(
+        "--sample-size", type=int, default=SAMPLE_SIZE, help=f"Sample size per benchmark (default: {SAMPLE_SIZE})"
+    )
+    _parser.add_argument(
+        "--non-interactive", action="store_true", help="Skip interactive selection, run all benchmarks + models"
+    )
+    _parser.add_argument("--model-key", type=str, default=None, help="Model key for non-interactive mode")
+    _parser.add_argument("--benchmark", type=str, default=None, help="Run only this benchmark (e.g. DS1000, CoderEval)")
+    _parser.add_argument("--api-model", type=str, default=None, help="Exact model ID for API calls (from lms ps)")
+    _parser.add_argument(
+        "--qwen-prompt", action="store_true", help="Qwen3.5 compatibility: system-less prompt embedding"
+    )
+    _parser.add_argument("--thinking", action="store_true", help="Enable thinking mode for reasoning models")
+    _parser.add_argument("--seed", type=int, default=None, help="Random seed for reproducible task selection")
+    _parser.add_argument(
+        "--selected-task-ids",
+        type=str,
+        default=None,
+        help="JSON array of exact task IDs supplied by a comparison manifest",
+    )
+    _parser.add_argument(
+        "--no-structured-output",
+        action="store_true",
+        help="Disable structured JSON output (fallback to regex code extraction)",
+    )
+    _parser.add_argument(
+        "--keep-response",
+        action="store_true",
+        help="Write full LLM response to per-task CSVs (default: truncated to 200 chars)",
+    )
     _args, _ = _parser.parse_known_args()
     if _args.selected_task_ids is not None:
         try:
@@ -2649,9 +2882,7 @@ def _resolve_models(args: Any) -> list[dict[str, Any]]:
         # by multiple concrete variants and is therefore not sufficient to
         # select one model.
         registry_exact = [
-            model
-            for model in available
-            if str(model.get("registry_key", "")).casefold() == target_folded
+            model for model in available if str(model.get("registry_key", "")).casefold() == target_folded
         ]
         if len(registry_exact) == 1:
             return registry_exact
@@ -2659,17 +2890,12 @@ def _resolve_models(args: Any) -> list[dict[str, Any]]:
             error(f"Model key '{target}' matches multiple Registry entries; selection is ambiguous.")
             sys.exit(1)
 
-        key_exact = [
-            model
-            for model in available
-            if str(model.get("key", "")).casefold() == target_folded
-        ]
+        key_exact = [model for model in available if str(model.get("key", "")).casefold() == target_folded]
         if len(key_exact) == 1:
             return key_exact
         if len(key_exact) > 1:
             error(
-                f"Model key '{target}' identifies multiple variants; "
-                "select a full publisher/model@quant Registry key."
+                f"Model key '{target}' identifies multiple variants; select a full publisher/model@quant Registry key."
             )
             sys.exit(1)
 
@@ -2678,9 +2904,9 @@ def _resolve_models(args: Any) -> list[dict[str, Any]]:
         keys = {str(model.get("registry_key") or model.get("key") or "") for model in available}
         match = resolve_registry_match(target, sorted(keys))
         models = [
-            model for model in available
-            if isinstance(match, UniqueMatch)
-            and str(model.get("registry_key") or model.get("key") or "") == match.key
+            model
+            for model in available
+            if isinstance(match, UniqueMatch) and str(model.get("registry_key") or model.get("key") or "") == match.key
         ]
         if not models:
             error(f"Model '{args.model_key}' not found.")
@@ -2696,8 +2922,9 @@ def _resolve_models(args: Any) -> list[dict[str, Any]]:
     return models
 
 
-def _run_model_loop(models: list[dict[str, Any]], benchmarks: list[dict[str, Any]],
-                    monitor: Monitor, args: Any) -> list[dict[str, Any]]:
+def _run_model_loop(
+    models: list[dict[str, Any]], benchmarks: list[dict[str, Any]], monitor: Monitor, args: Any
+) -> list[dict[str, Any]]:
     """Run every model against every benchmark; return the summary rows.
 
     Skips models without a registry reasoning entry, filters broken DS1000
@@ -2714,8 +2941,9 @@ def _run_model_loop(models: list[dict[str, Any]], benchmarks: list[dict[str, Any
         # Reasoning-Registry-Prüfung - ohne Eintrag überspringen
         r = _model_supports_reasoning(model_identifier)
         if r is None:
-            error(f"{model_display}: reasoning nicht in Registry - "
-                  "`python registry_tool.py sync` ausführen. Überspringe.")
+            error(
+                f"{model_display}: reasoning nicht in Registry - `python registry_tool.py sync` ausführen. Überspringe."
+            )
             continue
         # Take exact API ID from parent (if set)
         if api_model_override:
@@ -2749,7 +2977,11 @@ def _run_model_loop(models: list[dict[str, Any]], benchmarks: list[dict[str, Any
                 tasks = subsample_tasks(tasks, tt, sample_size=sample_size)
             try:
                 res, avg_s, avg_l, avg_t, cs = benchmark_model(
-                    model_info, tasks, tt, bench["name"], monitor,
+                    model_info,
+                    tasks,
+                    tt,
+                    bench["name"],
+                    monitor,
                     is_quiet_mode=non_interactive,
                     num_parallel=1 if sample_size <= 5 else 3,
                 )
@@ -2762,12 +2994,18 @@ def _run_model_loop(models: list[dict[str, Any]], benchmarks: list[dict[str, Any
             if expected_ids is not None and bench["name"].casefold() == "ds1000":
                 confirmed_ids = _confirmed_manifest_task_ids(tasks, res, expected_ids)
                 print(f"[MANIFEST_TASK_IDS] {json.dumps(confirmed_ids, ensure_ascii=False)}")
-            csv_p = csv_writer.write_per_task_csv(
-                res, bench["name"], model_display,
-                model_key=model_info.get("key", ""),
-                sample_size=sample_size,
-                keep_response=KEEP_RESPONSE,
-            ) if res else ""
+            csv_p = (
+                csv_writer.write_per_task_csv(
+                    res,
+                    bench["name"],
+                    model_display,
+                    model_key=model_info.get("key", ""),
+                    sample_size=sample_size,
+                    keep_response=KEEP_RESPONSE,
+                )
+                if res
+                else ""
+            )
 
             avg_cpu, avg_ram, avg_gpu, avg_vram = parse_resource_avgs(res)
 
@@ -2777,45 +3015,51 @@ def _run_model_loop(models: list[dict[str, Any]], benchmarks: list[dict[str, Any
             gpu_temp_max = cs.get("gpu_temp_max") if cs else None
             vram_gb = cs.get("vram_gb_max") or cs.get("vram_gb_avg") if cs else None
 
-            model_results.append({
-                "benchmark_name": bench["name"],
-                "avg_score": avg_s,
-                "avg_latency": avg_l,
-                "avg_tps": avg_t,
-                "avg_cpu": avg_cpu,
-                "avg_ram": avg_ram,
-                "avg_gpu": avg_gpu,
-                "avg_vram": avg_vram,
-                "cpu_max": cpu_max,
-                "gpu_max": gpu_max,
-                "ram_max": ram_max,
-                "gpu_temp_max": gpu_temp_max,
-                "vram_gb": vram_gb,
-            })
-            summary.append({
-                "Model": model_display, "Benchmark": bench["name"],
-                "Tasks": len(tasks),
-                "Score": f"{avg_s:.1%}" if avg_s is not None else "-",
-                "Latency": f"{avg_l:.1f}s" if avg_l is not None else "-",
-                "tok/s": f"{avg_t:.1f}" if avg_t is not None else "-",
-                "CPU [%]": f"{avg_cpu:.0f}" if avg_cpu is not None else "-",
-                "GPU [%]": f"{avg_gpu:.0f}" if avg_gpu is not None else "-",
-                "RAM [GB]": f"{avg_ram:.1f}" if avg_ram is not None else "-",
-                "VRAM [GB]": f"{avg_vram:.1f}" if avg_vram is not None else "-",
-                "CPU_avg": f"{avg_cpu:.0f}" if avg_cpu is not None else "-",
-                "CPU_max": f"{cpu_max:.0f}" if cpu_max is not None else "-",
-                "GPU_avg": f"{avg_gpu:.0f}" if avg_gpu is not None else "-",
-                "GPU_max": f"{gpu_max:.0f}" if gpu_max is not None else "-",
-                "RAM_avg": f"{avg_ram:.1f}" if avg_ram is not None else "-",
-                "RAM_max": f"{ram_max:.1f}" if ram_max is not None else "-",
-                "VRAM_GB": f"{vram_gb:.1f}" if vram_gb is not None else "-",
-                "GPU_Temp_max": f"{gpu_temp_max:.0f}" if gpu_temp_max is not None else "-",
-                "CSV": csv_p,
-            })
+            model_results.append(
+                {
+                    "benchmark_name": bench["name"],
+                    "avg_score": avg_s,
+                    "avg_latency": avg_l,
+                    "avg_tps": avg_t,
+                    "avg_cpu": avg_cpu,
+                    "avg_ram": avg_ram,
+                    "avg_gpu": avg_gpu,
+                    "avg_vram": avg_vram,
+                    "cpu_max": cpu_max,
+                    "gpu_max": gpu_max,
+                    "ram_max": ram_max,
+                    "gpu_temp_max": gpu_temp_max,
+                    "vram_gb": vram_gb,
+                }
+            )
+            summary.append(
+                {
+                    "Model": model_display,
+                    "Benchmark": bench["name"],
+                    "Tasks": len(tasks),
+                    "Score": f"{avg_s:.1%}" if avg_s is not None else "-",
+                    "Latency": f"{avg_l:.1f}s" if avg_l is not None else "-",
+                    "tok/s": f"{avg_t:.1f}" if avg_t is not None else "-",
+                    "CPU [%]": f"{avg_cpu:.0f}" if avg_cpu is not None else "-",
+                    "GPU [%]": f"{avg_gpu:.0f}" if avg_gpu is not None else "-",
+                    "RAM [GB]": f"{avg_ram:.1f}" if avg_ram is not None else "-",
+                    "VRAM [GB]": f"{avg_vram:.1f}" if avg_vram is not None else "-",
+                    "CPU_avg": f"{avg_cpu:.0f}" if avg_cpu is not None else "-",
+                    "CPU_max": f"{cpu_max:.0f}" if cpu_max is not None else "-",
+                    "GPU_avg": f"{avg_gpu:.0f}" if avg_gpu is not None else "-",
+                    "GPU_max": f"{gpu_max:.0f}" if gpu_max is not None else "-",
+                    "RAM_avg": f"{avg_ram:.1f}" if avg_ram is not None else "-",
+                    "RAM_max": f"{ram_max:.1f}" if ram_max is not None else "-",
+                    "VRAM_GB": f"{vram_gb:.1f}" if vram_gb is not None else "-",
+                    "GPU_Temp_max": f"{gpu_temp_max:.0f}" if gpu_temp_max is not None else "-",
+                    "CSV": csv_p,
+                }
+            )
 
         if model_results:
             csv_writer.write_per_model_csv(
-                model_results, model_display,
+                model_results,
+                model_display,
                 model_key=model_info.get("key", ""),
                 sample_size=sample_size,
             )
@@ -2828,14 +3072,15 @@ def _print_summary(summary: list[dict[str, Any]]) -> None:
     print("  SUMMARY")
     print("=" * 60)
     if summary:
-        hdr = "{:<25} {:<20} {:<6} {:<8} {:<8} {:<8}".format(
-            "Model", "Benchmark", "Tasks", "Score", "Latency", "tok/s")
+        hdr = "{:<25} {:<20} {:<6} {:<8} {:<8} {:<8}".format("Model", "Benchmark", "Tasks", "Score", "Latency", "tok/s")
         print("  " + hdr)
         print("  " + "-" * len(hdr))
         for r in summary:
-            print("  {:<25} {:<20} {:<6} {:<8} {:<8} {:<8}".format(
-                r["Model"][:24], r["Benchmark"][:19], r["Tasks"],
-                r["Score"], r["Latency"], r["tok/s"]))
+            print(
+                "  {:<25} {:<20} {:<6} {:<8} {:<8} {:<8}".format(
+                    r["Model"][:24], r["Benchmark"][:19], r["Tasks"], r["Score"], r["Latency"], r["tok/s"]
+                )
+            )
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     sp = os.path.join(RESULTS_DIR, f"summary_{ts}.csv")
     if summary:
@@ -2859,7 +3104,9 @@ def main() -> None:
         models = _resolve_models(args)
     else:
         warn("Interactive mode is no longer supported - use run_benchmarks.py")
-        info("custom_benchmark.py only implements DS1000 + CoderEval. For HumanEval+/MBPP+/ARC/HellaSwag/TruthfulQA/IFEval/MATH-500 use run_benchmarks.py.")
+        info(
+            "custom_benchmark.py only implements DS1000 + CoderEval. For HumanEval+/MBPP+/ARC/HellaSwag/TruthfulQA/IFEval/MATH-500 use run_benchmarks.py."
+        )
         info("Start with: python run_benchmarks.py --benchmarks DS1000,CoderEval")
         benchmarks = select_benchmark()
         models = select_models(get_available_models())
