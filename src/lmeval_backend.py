@@ -21,7 +21,7 @@ the request only, not from the task configuration.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from lm_eval.models.openai_completions import LocalChatCompletion
 
@@ -29,7 +29,9 @@ from lm_eval.models.openai_completions import LocalChatCompletion
 DEAD_REQUEST_FIELDS = frozenset({"do_sample", "max_gen_toks"})
 
 
-class BenchmarksChatCompletion(LocalChatCompletion):
+# LocalChatCompletion resolves to Any here because lm_eval is covered by
+# ignore_missing_imports; at runtime it is the real lm-eval class.
+class BenchmarksChatCompletion(LocalChatCompletion):  # type: ignore[misc]
     """Local chat completions without the ineffective request fields."""
 
     def _create_payload(
@@ -49,14 +51,17 @@ class BenchmarksChatCompletion(LocalChatCompletion):
             }
         # The explicit form keeps the method usable with test doubles that
         # do not inherit from the backend class.
-        return LocalChatCompletion._create_payload(
-            self,
-            messages,
-            generate=generate,
-            gen_kwargs=gen_kwargs,
-            seed=seed,
-            eos=eos,
-            **kwargs,
+        return cast(
+            "dict[str, Any]",
+            LocalChatCompletion._create_payload(
+                self,
+                messages,
+                generate=generate,
+                gen_kwargs=gen_kwargs,
+                seed=seed,
+                eos=eos,
+                **kwargs,
+            ),
         )
 
 

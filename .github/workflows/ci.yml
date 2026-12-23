@@ -4,7 +4,7 @@
 # Jobs:
 #   1. test      – pytest mit allen Dependencies
 #   2. lint      – ruff (style + errors) und basic Python-Syntax
-#   3. typecheck – mypy mit lenient settings (large legacy codebase)
+#   3. typecheck – mypy strict, voller Baum (Konfig: pyproject.toml)
 #
 # Note: We do NOT run the full benchmark on CI (that takes hours and
 # needs a local LM Studio server). CI is for code-level validation only.
@@ -126,7 +126,7 @@ jobs:
         run: ruff check .
 
   typecheck:
-    name: Typecheck (mypy, focused)
+    name: Typecheck (mypy)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -139,9 +139,9 @@ jobs:
       - name: Install mypy
         run: pip install mypy types-requests types-PyYAML
       - name: Run mypy
-        # Focused release scope; configuration (strict base, ignores)
-        # comes from pyproject.toml, no CLI override flags (21.12.2026).
-        run: mypy src/benchmark_config.py src/csv_writer.py
+        # Full-tree scope; configuration (strict base, ignores)
+        # comes from pyproject.toml, no CLI override flags.
+        run: mypy .
 
   summary:
     name: CI Summary

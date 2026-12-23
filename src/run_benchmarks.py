@@ -998,6 +998,15 @@ def _lmeval_selection_args(
     return ["--limit", str(limit)], limit
 
 
+def _validate_request_seed(seed: int | None) -> int | None:
+    """Validate an optional generation seed (int, not bool), like the custom path."""
+    if seed is None:
+        return None
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an int or None")
+    return seed
+
+
 def _build_lmeval_cmd(
     model_identifier: str,
     api_model: str,
@@ -1008,11 +1017,12 @@ def _build_lmeval_cmd(
     num_parallel: int = 1,
     provider_context: ProviderContext | None = None,
     samples: dict[str, list[int]] | None = None,
+    seed: int | None = None,
 ) -> list[str]:
     """Like run_lmeval(), but returns the cmd list instead of executing it.
 
-    Used by run_agentic() for per-scenario lm_eval invocations.
     Mirrors the same --model_args / --generation_parameters split as run_lmeval().
+    No production caller currently; kept in sync for command-construction tests.
     With samples for the task, --samples replaces --limit (both is a
     ValueError; see _lmeval_selection_args).
     """
@@ -1024,6 +1034,9 @@ def _build_lmeval_cmd(
         "model": api_model,
         "num_concurrent": num_parallel,
     }
+    validated_seed = _validate_request_seed(seed)
+    if validated_seed is not None:
+        model_settings["seed"] = validated_seed
     # eos_string only for GPT-OSS; other models use YAML until sequences or generation_parameters
     # (except tasks without until, e.g. IFEval: GGUF-EOS fallback, see run_lmeval)
     if gptoss and "until" not in evaluation_parameters:
@@ -1073,6 +1086,14 @@ def _build_lmeval_cmd(
     ]
     if generation_parameters:
         cmd.extend(["--gen_kwargs", json.dumps(generation_parameters, ensure_ascii=False)])
+    # Mirror run_lmeval(): a repo task YAML overrides the installed copy.
+    for p in [
+        os.path.join(LMEVAL_TASKS_DIR, f"{subset_task}.yaml"),
+        os.path.join(LMEVAL_TASKS_DIR, subset_task, f"{subset_task}.yaml"),
+    ]:
+        if os.path.exists(p):
+            cmd.extend(["--include_path", os.path.dirname(p)])
+            break
     return cmd
 
 
@@ -1686,6 +1707,7 @@ def run_lmeval(
     provider_context: ProviderContext | None = None,
     selected_doc_ids: list[str] | None = None,
     samples: dict[str, list[int]] | None = None,
+    seed: int | None = None,
 ) -> PipelineResult | None:
     model_identifier = model_info.get("registry_key", model_info["key"])
     model_display = model_info["display"]
@@ -1731,6 +1753,9 @@ def run_lmeval(
         "model": api_model,
         "num_concurrent": num_parallel,
     }
+    validated_seed = _validate_request_seed(seed)
+    if validated_seed is not None:
+        model_settings["seed"] = validated_seed
     # Only set eos_string for models that explicitly need a fixed EOS token.
     # GPT-OSS uses <|endoftext|> as its primary stop; other chat models rely on
     # the YAML's until sequences ("\n\n", "Question:") or explicit generation_parameters.
@@ -1984,12 +2009,13 @@ def run_agentic(
     mode:
       - "random"   -> Zufallsauswahl aus allen 69 Szenarien (bisheriges Verhalten)
       - "safety"   -> NUR die 13 Category-K-Szenarien (Safety & Boundaries)
-    seed: reproduzierbare Auswahl (überall deterministisch, auch bei safety).
+    seed: reproduzierbare Szenario-Auswahl und Generierung (wird als --seed an tool_eval_bench gereicht).
     """
     if mode not in ("random", "safety"):
         mode = "random"
         print(f"      [WARN] Unknown agentic mode '{mode}' -> 'random'")
     all_ids = AGENTIC_SAFETY_SCENARIO_IDS if mode == "safety" else TOOL_EVAL_SCENARIO_IDS
+    seed = _validate_request_seed(seed)
     rng = random.Random(seed)
     if selected_task_ids is None:
         selected = rng.sample(all_ids, min(limit, len(all_ids)))
@@ -2030,6 +2056,8 @@ def run_agentic(
         str(PIPELINE_TIMEOUTS["agentic_scenario"]),
         "--no-live",
     ]
+    if seed is not None:
+        cmd.extend(["--seed", str(seed)])
 
     scenario_timeout = PIPELINE_TIMEOUTS["agentic_scenario"]
     total_timeout = limit * scenario_timeout + 600  # 10 min buffer
@@ -2376,7 +2404,7 @@ _LAUNCHER_ARG_SPECS: list[tuple[tuple[str, ...], dict[str, Any]]] = [
         {
             "type": int,
             "default": None,
-            "help": "Random seed for reproducible task selection (passed to custom benchmarks)",
+            "help": "Random seed for reproducible task selection and generation (custom, lm-eval model_args, agentic --seed)",
         },
     ),
     (
@@ -2799,6 +2827,7 @@ def _run_benchmarks_for_model(
                     num_parallel=np,
                     provider_context=context,
                     selected_doc_ids=expected_ids,
+                    seed=args.seed,
                 )
 
             else:

@@ -48,15 +48,14 @@ if ($LASTEXITCODE -ne 0) {
     Stop-Hook "Das vollstaendige Review-Gate ist fehlgeschlagen."
 }
 
-# The local gate keeps the legacy full-tree mypy report informative. The
-# focused CI scope is nevertheless a blocking release check here as well.
+# Full-tree mypy is a blocking release check here (same scope as CI).
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-    Stop-Hook "Python ist fuer den fokussierten mypy-Check nicht verfuegbar."
+    Stop-Hook "Python ist fuer den vollstaendigen mypy-Check nicht verfuegbar."
 }
-& python -m mypy src/benchmark_config.py src/csv_writer.py
+& python -m mypy .
 if ($LASTEXITCODE -ne 0) {
-    Stop-Hook "Der fokussierte mypy-Check ist fehlgeschlagen."
+    Stop-Hook "Der vollstaendige mypy-Check ist fehlgeschlagen."
 }
 
-Write-Host "[PRE-PUSH] Vollstaendige Suite und fokussierter mypy-Check bestanden." -ForegroundColor Green
+Write-Host "[PRE-PUSH] Vollstaendige Suite und vollstaendiger mypy-Check bestanden." -ForegroundColor Green
 exit 0

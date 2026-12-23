@@ -57,7 +57,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install mypy types-requests types-PyYAML
       - run: |
-          python -m mypy src/benchmark_config.py src/csv_writer.py
+          python -m mypy .
 
   validate-registry:
     runs-on: windows-2025
@@ -109,10 +109,10 @@ jobs:
         run: |
           python -m pip install ruff
           ruff check .
-      - name: Typecheck (mypy, focused)
+      - name: Typecheck (mypy)
         run: |
           python -m pip install mypy types-requests types-PyYAML
-          python -m mypy src/benchmark_config.py src/csv_writer.py
+          python -m mypy .
       - name: Validate registry (static CI mode)
         run: |
           python -m pip install ruamel.yaml psutil gguf

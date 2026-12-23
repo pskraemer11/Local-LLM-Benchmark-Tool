@@ -71,8 +71,12 @@ Last change: 6th Nov 2026
     Merge-/Revert-Nachrichten bleiben erlaubt.
 - `pre-push` führt zuerst die vollständige pytest-Suite aus, danach `pre_review_checks.ps1`
     mit `-SkipPytest` (keine doppelte Ausführung), `-NoArtifacts` und `-NoTranscript`
-    sowie anschließend den fokussierten blockierenden mypy-Scope;
-    die dabei erzeugten Artefakte bleiben temporär, weil der Commit beim Pre-Push bereits erstellt ist.
+    sowie anschließend `python -m mypy .` blockierend. Neuer Ist-Stand:
+    `python -m mypy .` blockierend in CI (`ci.yml`, `review.yml`) und
+    pre-push/pre-review; `pyproject.toml` `strict = true`, `exclude` enthält
+    `^scripts/` (datierte Einweg-Skripte, Ruff prüft sie weiter); Stand
+    23.12.2026: 0 Fehler in 61 geprüften Dateien. Die dabei erzeugten
+    Artefakte bleiben temporär, weil der Commit beim Pre-Push bereits erstellt ist.
 - `--no-verify` nur mit ausdrücklicher Freigabe im Auftrag; übersprungene Prüfungen danach nachholen.
 - Die vollständige lokale Suite und GitHub Actions bleiben unabhängige zweite und dritte Schutzebenen;
     ein lokaler Hook ersetzt keine CI-Prüfung.

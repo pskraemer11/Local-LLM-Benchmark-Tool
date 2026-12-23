@@ -13,7 +13,7 @@
          -> lint_issues.md
          -> BLOCKIERT bei Lint-Fehlern (Exit 1)
       3. mypy .
-         -> NUR INFORMATIV (Legacy-Typfehler blockieren nicht)
+         -> BLOCKIERT bei Typfehlern (Exit 1)
       4. pytest -q
          -> BLOCKIERT bei Testfehlern (Exit 1)
       5. GGUF-Header vs. Registry (optional, technical facts)
@@ -186,16 +186,16 @@ if ($ruffExit -ne 0) {
     }
 }
 
-# ── 3. mypy (informativ) ──────────────────────────────────────────
-Write-Host "`n[3/6] mypy . (nur informativ) ..." -ForegroundColor Cyan
+# ── 3. mypy (blockierend) ──────────────────────────────────────────
+Write-Host "`n[3/6] mypy . ..." -ForegroundColor Cyan
 $mypyOut = & python -m mypy . 2>&1
 $mypyExit = $LASTEXITCODE
 $mypyErrors = ($mypyOut | Select-String -Pattern "error: ").Count
 if ($mypyExit -eq 0) {
     Write-Host "  mypy: OK (0 Fehler)" -ForegroundColor Green
 } else {
-    Write-Host "  [INFO] mypy: $mypyErrors Fehler (informativ, blockiert NICHT)" -ForegroundColor Yellow
-    $warnings++
+    Write-Host "  [FEHLER] mypy: $mypyErrors Fehler" -ForegroundColor Red
+    $blockingFails++
 }
 
 # ── 4. pytest ─────────────────────────────────────────────────────

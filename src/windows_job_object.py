@@ -16,7 +16,7 @@ class WindowsJobObjectError(RuntimeError):
 
 
 if os.name == "nt":
-    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]  # Windows-only; absent from Linux ctypes stubs
     _HANDLE = ctypes.c_void_p
     _DWORD = ctypes.c_uint32
     _SIZE_T = ctypes.c_size_t
@@ -175,7 +175,7 @@ class WindowsJobObject:
 
     @staticmethod
     def _last_error(operation: str) -> str:
-        return f"{operation} failed: {ctypes.WinError(ctypes.get_last_error())}"
+        return f"{operation} failed: {ctypes.WinError(ctypes.get_last_error())}"  # type: ignore[attr-defined]  # Windows-only; absent from Linux ctypes stubs
 
     @staticmethod
     def _find_suspended_thread(pid: int) -> Any:

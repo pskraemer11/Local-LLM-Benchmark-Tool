@@ -2925,3 +2925,151 @@ Compaction-Blöcke werden hier fortlaufend hinten angehängt (Anlass-bezogen ode
   maschinenlokal.
 - Veroeffentlichte Historie nie umschreiben; Versand nur per
   ship.ps1 durch den Nutzer (kein Push durch den Agenten).
+
+=============== Memories 23.12.2026 / 23:36 ================
+## Objective
+- **Current:** A1 bis D abgeschlossen bzw. belegt (A1/A1b-
+  Isolation, S0/A3, Stichproben, A4-Volllauf, mypy-strict-
+  Vollbaum); Versand der D- und dieses Memories-Commits
+  per ship.ps1 steht aus.
+- **Completed:** Inventur, Sync-Reparatur, Registry-Sync
+  und Untracked-Versionierung wie im Block von
+  23.12.2026 / 14:23; dazu Dependabot-Cooldown-Fix
+  `b15a5c07` (PR #9, zizmor `dependabot-cooldown`), PR
+  #9/#16 gemergt, A1/A1b, S0/A3, `--samples` +
+  Stichprobenregel, A4-Smokes und -Volllauf, D (mypy
+  41 -> 0, Vollbaum-Gates bis `7f464d6a`).
+
+## Important Details
+- **Inventur / Registry-Sync:** 105 GGUF, Registry
+  115 -> 131, nur 14 komplett. Sync-Reparatur `4b5d88d9`
+  (0-Byte-`lms.exe`, WinError 193), MoE B-a `experts`
+  aus GGUF `bf968db6`, B1-Test-Isolierung `44407651`.
+  Registry-Sync mit Backups: +19 Eintraege, 63
+  Feldimporte, GLM-4.7 gestrichen / 4.6V behalten,
+  JSONs (365) hash-identisch unveraendert, NariQ-mix
+  ergaenzt -> `validate --ci` gruen. Untracked
+  versioniert: `1ae81157`/`ea0214cb`/`4cec9f0b` +
+  Auflagen `419dd0d8`.
+- **A1 (DS1000-161, Qwen3.5-9B-MTP, 12 Laeufe):**
+  Denken-an bei llama.cpp + LMS `thinking_only`;
+  Denken-aus bei llama.cpp 2/2 final in <1 s (Code
+  falsch 3x3/5x5 = modelehrlich). Template/`deepseek`
+  keine verlaesslichen Faktoren (Wiederholungen). LMS
+  ignoriert `enable_thinking=false` (GUI-Budget 4096).
+  Der September-Unterschied ist Thinking an vs. aus/
+  wirksam, nicht das Backend.
+- **A1b (Qwen-Template / Budget):** Das Qwen-Template
+  kennt nur `enable_thinking` (bool), kein
+  Effort-Vokabular. Wirksamer Hebel ist
+  `--reasoning-budget` (llama.cpp): 256 final 2/2,
+  1024 0/2, unbegrenzt 0/2. Die LMS-Stufe ist nur
+  GUI-Config.
+- **S0/A3 (Sandbox, Seed, Manifest):** Sandbox-Aus-
+  Schalter doppelt verriegelt (`47c34b19`, Review
+  PASS), Seed-Feld, Manifest-Builder (`41b7771d` +
+  F1-F3-Fix `5d877629`). A3 gepaart (Code-Reuse):
+  0 Flips/30 = bestanden; Noise-Floor 3/12 Gen-Wdh.
+  Geruest bleibt, kein Podman (Nutzerentscheid).
+- **Samples / Stichprobe:** `--samples`-Verdrahtung
+  `948b7eb5` (Review PASS mit Auflagen, Kleinigkeiten
+  `644fb21e`). Auswahlregel: Zufallsstichprobe, Seed
+  42 - MATH stratifiziert 1 je Gebiet (7 Gebiete,
+  Real-IDs), ARC Zufallsprobe 5/1172 (Commit
+  `d1bf9fc5`).
+- **A4 (Familien-Vergleich):** Smokes Euro-FT/LFM ok.
+  Volllauf 162/162 in 19 min - Qwen .6/.8/.857/0/1,
+  Euro .4/.6/.286/0/.6, LFM .2/.6/.571/0/.7
+  (Reihenfolge DS/Coder/MATH/ARC/Agentic). ARC 0 =
+  Format-Artefakt (Satzantwort vs. `exact_match`),
+  als offener Punkt in PLANUNG.md (`811be1d2`)
+  festgehalten, Fix dort beschrieben, nicht umgesetzt.
+  3 Flips/81 Paare; Seed nur im Custom-Pfad verdrahtet
+  (lm-eval/Agentic ohne Seed -> Flips dort). MoE-klein
+  leer (Inkling 26B > 12B-Regel).
+- **D (mypy strict, Vollbaum):** 41 -> 0 Fehler.
+  Provider-Fixes (URLError-Import, RuntimeLoader-Cast)
+  + lmeval ignore/cast (`90b6e1d0`); `^scripts/`-
+  exclude (3 datierte Einweg-Skripte, Ruff prueft sie
+  weiter) + Vollbaum `mypy .` blockierend in ci/
+  review/pre-push/pre-review (`d54add25`); Doku
+  angeglichen + PLANUNG-Haken (`7f464d6a`). pre-commit
+  bleibt ohne mypy. Review PASS fuer beide Commits;
+  `pre_review_checks`-Live-Lauf durch Guard verweigert
+  (nur Code/Parser geprueft).
+- **Decisions:** Einheitliche Familienlinie; Richtung
+  JSON -> Registry, JSONs nie schreiben; MoE-`experts`
+  = Architekturwert; GLM-4.7 gestrichen; Leichen nur
+  als Liste (90 Dry-Run, keine Anwendung); A3-Aus-
+  Modus nur doppelt verriegelt + Secrets gestrippt;
+  Podman verworfen nach 0 Flips; Stichprobenregel
+  Zufall + Seed, nie erste N (ausser Vollerfassung);
+  A4-Stufen je Familie belegt (Budget statt Label bei
+  Qwen/LFM, Euro nativ); Skripte aus mypy-Scope statt
+  Fixen.
+
+## ADR-Check
+- **ADR:** nein - Faelle zurueck zur bestehenden
+  Konvention; Entscheidungen in CHANGELOG/PLANUNG
+  nachvollziehbar.
+
+## Work State
+### Completed
+- Commits `4b5d88d9`, `bf968db6`, `44407651`,
+  `1ae81157`, `ea0214cb`, `4cec9f0b`, `419dd0d8`,
+  `b15a5c07`; PR #9/#16 gemergt. `47c34b19`,
+  `41b7771d`, `5d877629` (S0/A3); `948b7eb5`,
+  `644fb21e`, `d1bf9fc5` (Samples/Stichprobe);
+  `811be1d2` (ARC-Punkt); `90b6e1d0`, `d54add25`,
+  `7f464d6a` (D). A1: 12 Laeufe; A3: 0 Flips/30;
+  A4: Volllauf 162/162.
+### Active
+- Versand der D/MEMORIES-Commits per ship.ps1 durch
+  den Nutzer.
+### Blocked
+- (keine) - Agenten-Tageslimit trat am 23.12.
+  mehrfach auf; Arbeit lag auf Platte und wurde
+  fortgesetzt.
+
+## Next Move
+1. Nutzer shipped per ship.ps1; CI auf Vollbaum-mypy
+   (`mypy .`) beobachten.
+2. ARC-Metrik-Fix (Buchstaben-Extraktion + Tests) als
+   eigener Schritt umsetzen (offen in PLANUNG.md).
+3. Seed-Verdrahtung fuer lm-eval/Agentic-Pfade
+   erwaegen (Flips dort).
+4. Leichen-Dry-Run-90-Entscheidung treffen (nur Liste,
+   keine Anwendung bisher).
+5. Grosser Lauf bleibt zurueckgestellt (Podman
+   verworfen, Geruest bleibt).
+
+## Relevant Files
+- `src/registry_tool.py`: Sync/MoE-Importe;
+  `src/field_owner.py`, `src/parameter_bindings.py`,
+  `src/model_registry.py` (MoE-`experts`).
+- `src/custom_benchmark.py`: Sandbox-Aus-Schalter/Seed.
+- `src/study_manifest.py`,
+  `src/prepare_study_manifest.py`: Manifest-Builder A3.
+- `src/run_benchmarks.py`: `--samples`-Verdrahtung.
+- `pyproject.toml`: mypy strict + `^scripts/`-exclude.
+- `.github/workflows/*`: Vollbaum-mypy in ci/review.
+- `.githooks/pre_push.ps1`, `pre_review_checks.ps1`
+  (Root): Vollbaum-mypy blockierend; pre-commit ohne
+  mypy.
+- `PLANUNG.md`: ARC-Punkt (`811be1d2`), mypy-Haken
+  (`7f464d6a`).
+- Artefakte `ergebnisse/a1-isolation-20261223`,
+  `a3-run-20261223`, `a4-smoke-20261223`,
+  `a4-run-20261223` (SUMMARYs).
+- `data/model_registry.yaml.bak-20261223-*`:
+  Registry-Backups (gitignored).
+
+## Important Context
+- JSONs nie schreiben (GUI ist Quelle); Registry
+  gitignored und maschinenlokal.
+- Veroeffentlichte Historie nie umschreiben; Versand
+  nur per ship.ps1 durch den Nutzer (kein Push durch
+  den Agenten).
+- App-`lms.exe` bei LOCALAPPDATA ist 64-Byte-Test-
+  Stub (Wiederherstellung = LM-Studio-Reinstall durch
+  den Nutzer; Sync nutzt Bundle-Fallback).

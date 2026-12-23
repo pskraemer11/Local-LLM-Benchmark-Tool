@@ -29,10 +29,10 @@ und ersetzt die bisherige manuelle Checkliste für den Review-Ablauf.
 - Die Mistral-Regelliste (aus früheren Reviews) ist nur ein **Vorschlag**;
   bei Unklarheiten wird im Review nachgefragt, nicht geraten.
 
-- Im lokalen Gate ist der Vollbaum-Check `mypy .` weiterhin **informativ** und
-  nicht blockierend. Die GitHub-Workflows verwenden dagegen einen definierten,
-  fokussierten Scope (`src/benchmark_config.py` und `src/csv_writer.py`) als
-  blockierenden Typecheck.
+- `python -m mypy .` ist blockierend in CI (`ci.yml`, `review.yml`) und
+  pre-push/pre-review. `pyproject.toml` setzt `strict = true`; `exclude`
+  enthält `^scripts/` (datierte Einweg-Skripte, die Ruff weiter prüft).
+  Stand 23.12.2026: 0 Fehler in 61 geprüften Dateien.
 
 - Qwen 3.5/3.6-Modelle sind **Dual-Mode**: Thinking per Toggle steuerbar,
   Default = Thinking (`enableThinking.defaultValue: true`).
@@ -69,7 +69,7 @@ Die 6 Checks im Überblick:
 | --- | ------------------------------------------- | ----------------- | ----------------- | ------------------------------------------------------------- |
 | 1   | Registry-Validierung (`validate --repro`)   | **Ja**            | `repro_issues.md` | Registry-, GGUF- und Provider-Runtime-Prüfungen               |
 | 2   | `ruff check . --no-fix`                     | **Ja**            | `lint_issues.md`  | Lint-Fehler blockieren                                        |
-| 3   | `mypy .`                                    | Nein (informativ) | —                 | Lokaler Vollbaum-Check; Legacy-Typfehler werden nur berichtet |
+| 3   | `mypy .`                                    | **Ja**            | —                 | Blockierender Vollbaum-Check (CI + pre-push/pre-review)      |
 | 4   | `pytest -q`                                 | **Ja**            | —                 | Vollsuite; zuletzt 893 Tests bestanden                        |
 | 5   | GGUF-Header-Check                           | Nein (informativ) | `gguf_issues.md`  | Architektur-Fakten gegen GGUF-Header                          |
 | 6   | CHANGELOG + LM-Studio-Runtime-Konfiguration | Nein (advisory)   | —                 | Prüft CHANGELOG-Hinweis und `numParallelSessions`             |
@@ -143,8 +143,10 @@ Vorgehen:
 3. Regeln:
    - Die Mistral-Regelliste ist nur ein Vorschlag. Bei Unklarheiten frag
      nach, statt zu raten.
-    - Im lokalen Gate sind mypy-Fehler informativ und nicht blockierend; der
-      GitHub-Typecheck prüft nur den fokussierten Scope.
+    - `python -m mypy .` ist blockierend in CI (`ci.yml`, `review.yml`) und
+      pre-push/pre-review; `pyproject.toml` `strict = true`, `exclude` enthält
+      `^scripts/` (datierte Einweg-Skripte, Ruff prüft sie weiter); Stand
+      23.12.2026: 0 Fehler in 61 geprüften Dateien.
     - Qwen 3.5/3.6 = Dual-Mode, Thinking-Toggle, Default Thinking.
    - Embedding-Modelle (auch große wie F2LLM-v2-14B) gehören auf die
      BLACKLIST, auch wenn LM Studio sie als Reasoning anzeigt.
@@ -172,9 +174,12 @@ git config core.hooksPath .githooks
 - `pre-push` führt zuerst die vollständige pytest-Suite aus und startet danach
   `pre_review_checks.ps1` mit `-SkipPytest`, damit die Suite nicht zweimal
   läuft; `-NoArtifacts` und `-NoTranscript` halten die Push-Ausführung sauber.
-  Anschließend wird der fokussierte mypy-Scope blockierend geprüft. Die dabei
-  erzeugten Artefakte werden temporär geschrieben, da der Commit bereits
-  erstellt ist.
+  Anschließend wird `python -m mypy .` blockierend geprüft. Neuer Ist-Stand:
+  `python -m mypy .` blockierend in CI (`ci.yml`, `review.yml`) und
+  pre-push/pre-review; `pyproject.toml` `strict = true`, `exclude` enthält
+  `^scripts/` (datierte Einweg-Skripte, Ruff prüft sie weiter); Stand
+  23.12.2026: 0 Fehler in 61 geprüften Dateien. Die dabei erzeugten
+  Artefakte werden temporär geschrieben, da der Commit bereits erstellt ist.
 
 Die Hooks sind unter Windows als Git-kompatible Shell-Einstiegspunkte mit
 PowerShell-Helfern implementiert. `--no-verify` bleibt ein dokumentierter
