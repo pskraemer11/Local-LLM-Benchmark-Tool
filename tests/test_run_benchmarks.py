@@ -773,6 +773,21 @@ class TestBuildLmevalCmd:
         with pytest.raises(ValueError, match="neither"):
             _build_lmeval_cmd("plain-7b", "p", "task", None, str(tmp_path / "out"))
 
+    def test_seed_reaches_model_args_when_set(self, tmp_path):
+        cmd = _build_lmeval_cmd("plain-7b", "p", "task", 5, str(tmp_path / "out"), seed=42)
+        model_args = json.loads(cmd[cmd.index("--model_args") + 1])
+        assert model_args["seed"] == 42
+
+    def test_seed_absent_from_model_args_by_default(self, tmp_path):
+        cmd = _build_lmeval_cmd("plain-7b", "p", "task", 5, str(tmp_path / "out"))
+        model_args = json.loads(cmd[cmd.index("--model_args") + 1])
+        assert "seed" not in model_args
+
+    def test_seed_rejects_bool_and_non_int(self, tmp_path):
+        for bad_seed in (True, "42", 1.5):
+            with pytest.raises(ValueError, match="seed must be an int"):
+                _build_lmeval_cmd("plain-7b", "p", "task", 5, str(tmp_path / "out"), seed=bad_seed)
+
 
 # ======================================================================
 # _parse_subset_score
@@ -1088,6 +1103,42 @@ class TestRunAgentic:
         scenario_index = command.index("--scenarios")
         assert command[scenario_index + 1] == selected[0]
         assert result["selected_ids"] == selected
+
+    def test_agentic_seed_reaches_tool_eval_command(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(rb, "RESULTS_DIR", str(tmp_path))
+        selected = [rb.TOOL_EVAL_SCENARIO_IDS[0]]
+        fake_proc = MagicMock()
+        fake_proc.returncode = 0
+        fake_proc.stdout = io.StringIO("")
+        fake_proc.stderr = io.StringIO("")
+
+        captured: list[list[str]] = []
+
+        def _fake_popen(cmd, *args, **kwargs):
+            captured.append(list(cmd))
+            json_path = cmd[cmd.index("--json-file") + 1]
+            with open(json_path, "w", encoding="utf-8") as handle:
+                json.dump(
+                    {"scores": {"scenario_results": [{"scenario_id": selected[0], "score": 100}]}},
+                    handle,
+                )
+            return fake_proc
+
+        with patch.object(rb.subprocess, "Popen", side_effect=_fake_popen):
+            rb.run_agentic(
+                {"key": "manifest-model", "display": "Manifest Model"},
+                limit=1,
+                seed=42,
+                selected_task_ids=selected,
+            )
+            rb.run_agentic(
+                {"key": "manifest-model", "display": "Manifest Model"},
+                limit=1,
+                seed=None,
+                selected_task_ids=selected,
+            )
+        assert captured[0][captured[0].index("--seed") + 1] == "42"
+        assert "--seed" not in captured[1]
 
     def test_manifest_selection_rejects_different_executed_scenario(self, monkeypatch, tmp_path):
         monkeypatch.setattr(rb, "RESULTS_DIR", str(tmp_path))
