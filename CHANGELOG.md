@@ -13,6 +13,12 @@ Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zue
 - **validate:** `config_experts_drift` ist nur noch Advisory (Registry gewinnt, JSON-Config wird ignoriert; Präzedenz `context_length`) und aus `_DRIFT_CHECKS` entfernt; `runtime_experts_missing`/`runtime_experts_exceed_max` bleiben blockierend. `config_sync_fields` synchronisiert `experts` nicht mehr aus LM-Studio-Configs (`experts_only` bleibt für CLI-Kompatibilität, liefert aber keine Felder); der ehemalige Live-Import geladener LM-Studio-Expertwerte greift dadurch nicht mehr.
 - Registry wurde in dieser Runde nicht verändert (kein Import-Sync ausgeführt); die Umstellung der Bestandswerte erfolgt in einem späteren, eigenen Schritt.
 
+## LMS-Test isoliert auf Temp-Ordner (23.12.2026)
+
+- **fix(test):** `test_lms_executables_prefers_the_application_binary` zeigt `LOCALAPPDATA` jetzt per `monkeypatch.setenv` auf einen
+  `tmp_path`-Unterordner und legt die App-`lms.exe` dort an statt unter der echten Umgebung.
+  Warum: Der Test überschrieb sonst die echte LM-Studio-Datei in `%LOCALAPPDATA%`; die Aussage „App-Binary wird bevorzugt“ bleibt unter dem Temp-Pfad unverändert gültig.
+
 ## LMS-Auflösung: 0-Byte-Platzhalter überspringen (23.12.2026)
 
 - **fix(ci):** `_lms_executables` schließt 0-Byte-`lms.exe`-Platzhalter aus (`st_size > 0`); `_lms_ls_json` fängt `OSError` (z. B. WinError 193) ab und liefert `(None, Meldung)`, sodass `_run_lms_ls` den nächsten Kandidaten versucht statt mit Exit 1 abzubrechen. Warum: Ein leerer Platzhalter an der App-CLI-Position ließ sich nicht ausführen und beendete `sync --import-lms-settings` hart. Kein PE-Check nötig, da der `OSError`-Fang auch umbenannte Textdateien abdeckt.

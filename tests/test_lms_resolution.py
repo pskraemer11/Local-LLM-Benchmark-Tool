@@ -22,15 +22,9 @@ def _make_binary(path: Path) -> Path:
 def test_lms_executables_prefers_the_application_binary(tmp_path: Path, monkeypatch: object) -> None:
     """The daemon bundle on the PATH hangs; the application binary answers."""
     home = tmp_path / "home"
-    app_cli = _make_binary(
-        Path(os.environ.get("LOCALAPPDATA", ""))
-        / "Programs"
-        / "LM Studio"
-        / "resources"
-        / "app"
-        / ".webpack"
-        / "lms.exe"
-    )
+    localappdata = tmp_path / "localappdata"
+    monkeypatch.setenv("LOCALAPPDATA", str(localappdata))  # type: ignore[attr-defined]
+    app_cli = _make_binary(localappdata / "Programs" / "LM Studio" / "resources" / "app" / ".webpack" / "lms.exe")
     bin_cli = _make_binary(home / ".lmstudio" / "bin" / "lms.exe")
     daemon_cli = _make_binary(home / ".lmstudio" / "llmster" / "0.0.25-1" / ".bundle" / "lms.exe")
     staging_cli = _make_binary(home / ".lmstudio" / "llmster" / "bootstrap-staging" / "payload" / ".bundle" / "lms.exe")
