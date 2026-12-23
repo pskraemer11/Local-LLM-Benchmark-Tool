@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from urllib import request as urllib_request
+from urllib.error import URLError
 
 from benchmark_config import (
     guess_quant_from_filename,
@@ -805,7 +806,7 @@ class LMStudioProvider(HttpProvider):
             if error.code in (401, 403):
                 return "auth"
             return "unreachable"
-        except (urllib_request.URLError, OSError, TimeoutError):
+        except (URLError, OSError, TimeoutError):
             return "unreachable"
 
     def ensure_server(self) -> bool:

@@ -13,7 +13,7 @@ import subprocess
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from benchmark_config import is_blacklisted_model_name
@@ -126,7 +126,7 @@ class LlamaCppProvider(HttpProvider):
         model_root: str | Path | None = None,
         executable: str | Path | None = None,
         registry_loader: Callable[[], dict[str, Any]] | None = None,
-        runtime_loader: RuntimeLoader | None = None,
+        runtime_loader: RuntimeLoader | CategoryRuntimeLoader | None = None,
         process_factory: ProcessFactory | None = None,
         controller: _ServerController | None = None,
         benchmark_category: str | None = None,
@@ -226,13 +226,26 @@ class LlamaCppProvider(HttpProvider):
         """
         if self._runtime_loader is None:
             return {}
+        return dict(self._call_runtime_loader(model_identifier) or {})
+
+    def _call_runtime_loader(self, model_identifier: str) -> Mapping[str, Any] | None:
+        """Invoke the configured loader with whatever arity it accepts.
+
+        A union of 1-arg and 2-arg callables cannot be invoked directly in
+        mypy, so each call narrows through a cast; the 2-arg form is probed
+        first and legacy 1-arg loaders fall back via TypeError.
+        """
+        loader = self._runtime_loader
+        if loader is None:
+            return None
         if self._benchmark_category:
             try:
-                resolved = self._runtime_loader(model_identifier, self._benchmark_category)
+                return cast("CategoryRuntimeLoader", loader)(
+                    model_identifier, self._benchmark_category
+                )
             except TypeError:
-                resolved = self._runtime_loader(model_identifier)
-            return dict(resolved or {})
-        return dict(self._runtime_loader(model_identifier) or {})
+                pass
+        return cast("RuntimeLoader", loader)(model_identifier)
 
     def _command(self, model_identifier: str, model_path: Path) -> list[str]:
         runtime = self._runtime_values(model_identifier)
