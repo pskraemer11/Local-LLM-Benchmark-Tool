@@ -164,4 +164,7 @@ exclude = [
     "^logs/",
     "^tests/",
     "^pytest/",
+    # Datierte Einweg-Preis-Skripte (2026-10-10) ohne Produktivimport/Tests;
+    # Ruff prueft scripts/ weiter (kein Ruff-Ausschluss).
+    "^scripts/",
 ]
