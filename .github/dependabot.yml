@@ -5,7 +5,7 @@
 # hier, die Pull-Requests prueft danach derselbe Workflow wie jeder Push.
 #
 # Hinweis zur Erkennung: pip nimmt jede .txt im Wurzelverzeichnis, wenn der
-# Dateiname "requirements" enthaelt. requirements-ci.txt trifft das (Quelle:
+# Dateiname "requirements" enthaelt. requirements-dev.txt trifft das (Quelle:
 # dependabot-core, python/lib/dependabot/python/shared_file_fetcher.rb).
 version: 2
 updates:

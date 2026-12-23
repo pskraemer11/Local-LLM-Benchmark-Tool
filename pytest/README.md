@@ -10,7 +10,7 @@ Die früheren losen `.pytest*`-Ordner wurden nach `artifacts/` verschoben. Der f
 Für manuelle Läufe den gemeinsamen Artefaktpfad verwenden:
 
 ```powershell
-py -3.12 -m pytest -q --basetemp=pytest\artifacts\manual
+py -3.12 -m pytest -q
 ```
 
 Der Ordner ist über `.gitignore` ausgeschlossen. Ein Löschen alter Laufartefakte ist erst nach Prüfung und ausdrücklicher Freigabe zulässig.

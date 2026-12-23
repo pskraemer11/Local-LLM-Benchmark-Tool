@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## pytest-Konventionen und Drift-Skip nachgezogen (23.12.2026)
+
+- **fix(test):** `pytest/conftest.py` spiegelt jetzt den `tmp_path`-Override aus `tests/conftest.py` (eigener Ordner ohne `mode` unter `pytest/artifacts/`, Aufräumen per `shutil.rmtree(ignore_errors=True)`); `pytest/README.md` nennt keinen `--basetemp`-Lauf mehr; `test_template_drift` behandelt eine fehlende `data/model_registry.yaml` als leere Registry (Skip statt `FileNotFoundError` auf frischem Clone) und cached die GGUF-Template-Auflösung per `lru_cache`; der Dependabot-Kommentar verweist auf `requirements-dev.txt`. Warum: Review-Auflagen zu den pytest-Quellen — Sandbox-sichere Temp-Ordner ohne `--basetemp`, ehrlicher Skip ohne lokale Registry, keine Wiederholung der GGUF-Auflösung je parametrisiertem Fall.
+
 ## MoE-Experten: GGUF-Architekturwert als experts (B-a) (23.12.2026)
 
 - **feat(registry):** `experts` kommt jetzt aus dem GGUF-Header (`expert_used_count`, d. h. genutzte Experten je Token) statt aus der getesteten LM-Studio-Config. Der Header-Reader liefert `expert_used_count` als neues letztes Tupel-Element (Index 4 `expert_count` und 5 `general.architecture` bleiben stabil); `sync-from-gguf` schreibt ihn analog zu `max_experts` als `experts` und meldet Abweichungen in der GGUF-Drift-Prüfung. `field_owner`: `experts` ist jetzt `gguf`/Auto-Fix. Warum: Nutzerentscheidung B-a — der Architekturwert aus der GGUF-Datei ist die verlässliche Quelle, Live-Config-Werte driften.

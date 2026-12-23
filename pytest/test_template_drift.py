@@ -12,6 +12,7 @@ mismatch fails the test so the copy is refreshed or removed.
 
 from __future__ import annotations
 
+import functools
 import os
 import sys
 from pathlib import Path
@@ -30,11 +31,14 @@ REGISTRY_PATH = PROJECT_ROOT / "data" / "model_registry.yaml"
 
 
 def _registry() -> dict:
+    if not REGISTRY_PATH.is_file():
+        return {}
     yaml = YAML(typ="safe")
     with REGISTRY_PATH.open(encoding="utf-8") as handle:
         return yaml.load(handle) or {}
 
 
+@functools.lru_cache(maxsize=1)
 def _gguf_templates() -> dict[str, str]:
     """Map every local GGUF template to its text, keyed by the file name."""
     templates: dict[str, str] = {}
