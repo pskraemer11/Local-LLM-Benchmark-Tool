@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Trio-Vereinheitlichung: Freigabe geöffnet, Template-Originale zurück (23.12.2026)
+
+- **revert(ci):** Die Ersatzwege aus PR #6 (actionlint-Binärdatei, zizmor per pip, gestrichenes Dependency Review) sind zurückgenommen; `actionlint.yml`, `zizmor.yml` und `dependency-review.yml` entsprechen wieder wortgleich dem Template. Ursache der Startfehler war die repo-eigene Aktions-Freigabe-Liste (`allowed_actions: selected`, nur checkout/setup-python gelistet) — die drei Aktionen standen nicht darauf. Die Freigabe wird auf „alle Aktionen erlaubt“ geöffnet, wie in Template und allen Nachbar-Repos, wo dieselben Dateien seit jeher laufen; damit entfällt auch die Listenpflege bei Aktions-Aktualisierungen.
+
 ## Workflow-Härtung: minimale Rechte und Checkout ohne gespeicherte Zugangsdaten (22.12.2026)
 
 - **fix(ci):** Alle vier verbliebenen Workflows erhalten einen minimalen `permissions:`-Block (`contents: read`); alle zehn Checkout-Schritte ohne Einstellung zusätzlich `persist-credentials: false`. Anlass sind Zizmors Befunde aus dem ersten vollständigen Lauf nach PR #6 (25 Warnungen: `excessive-permissions` 15×, `artipacked` 10×). Der Rechte-Block war als Bisektions-Verdacht in PR #5 entfernt worden und hatte sich als wirkungslos erwiesen — jetzt gezielt minimal wieder eingesetzt. Keine Verhaltensänderung an Jobs oder Checks.
