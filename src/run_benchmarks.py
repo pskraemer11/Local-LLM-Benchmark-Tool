@@ -1073,6 +1073,14 @@ def _build_lmeval_cmd(
     ]
     if generation_parameters:
         cmd.extend(["--gen_kwargs", json.dumps(generation_parameters, ensure_ascii=False)])
+    # Mirror run_lmeval(): a repo task YAML overrides the installed copy.
+    for p in [
+        os.path.join(LMEVAL_TASKS_DIR, f"{subset_task}.yaml"),
+        os.path.join(LMEVAL_TASKS_DIR, subset_task, f"{subset_task}.yaml"),
+    ]:
+        if os.path.exists(p):
+            cmd.extend(["--include_path", os.path.dirname(p)])
+            break
     return cmd
 
 

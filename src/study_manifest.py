@@ -295,15 +295,16 @@ def build_arc_entries(
 def _load_lmeval_docs(project_root: Path) -> LmevalDocs:
     """Load the lmeval task docs exactly as run_lmeval sees them.
 
-    minerva_math500 resolves through the repo task dir (the same
-    ``--include_path`` the launcher passes, overriding the installed copy);
-    arc_challenge_chat comes from the installed lm_eval package.
+    minerva_math500 and arc_challenge_chat resolve through the repo task
+    dir (the same ``--include_path`` the launcher passes, overriding the
+    installed copies; the ARC copy differs only in its extraction filter,
+    its doc_to_text is unchanged).
     """
     from lm_eval.tasks import TaskManager
 
     include_path = str(project_root.resolve() / "lm_eval_tasks")
     math_task = TaskManager(include_path=include_path).load("minerva_math500")["tasks"]["minerva_math500"]
-    arc_task = TaskManager().load("arc_challenge_chat")["tasks"]["arc_challenge_chat"]
+    arc_task = TaskManager(include_path=include_path).load("arc_challenge_chat")["tasks"]["arc_challenge_chat"]
     return LmevalDocs(
         math500_docs=[dict(doc) for doc in math_task.eval_docs],
         math500_doc_to_text=math_task.doc_to_text,

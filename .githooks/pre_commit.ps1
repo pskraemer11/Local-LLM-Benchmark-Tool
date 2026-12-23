@@ -90,7 +90,9 @@ if ($pythonFiles.Count -gt 0) {
     Invoke-Checked "python" $compileArgs
 }
 
-$yamlFiles = @($staged | Where-Object { $_ -match '\.(ya?ml)$' })
+# lm-eval task YAMLs use !function tags only the lm-eval loader understands;
+# they are validated through lm_eval's own loader in tests, not by ruamel here.
+$yamlFiles = @($staged | Where-Object { $_ -match '\.(ya?ml)$' -and $_ -notmatch '^lm_eval_tasks/' })
 if ($yamlFiles.Count -gt 0) {
     $yamlCode = 'import sys; from pathlib import Path; from ruamel.yaml import YAML; y=YAML(typ="safe"); [y.load(Path(p).read_text(encoding="utf-8")) for p in sys.argv[1:]]'
     $yamlArgs = @("-c", $yamlCode) + $yamlFiles
