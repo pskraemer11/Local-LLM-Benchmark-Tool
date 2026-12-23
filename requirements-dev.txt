@@ -13,7 +13,7 @@ antlr4-python3-runtime==4.11  # lm_eval Minerva-Math requires the 4.11 runtime
 coverage>=7.0
 
 # Lint
-ruff>=0.4
+ruff>=0.17.7
 
 # Typecheck
 mypy>=1.10
