@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -150,11 +151,28 @@ def test_select_math500_ordinals_stratifies_by_subject() -> None:
     assert {docs[ordinal]["subject"] for ordinal in first} == set(subjects)
 
 
-def test_select_math500_ordinals_evenly_spread_without_subject() -> None:
+def test_select_math500_ordinals_seeded_random_without_subject() -> None:
     docs = [{"problem": f"problem-{index}"} for index in range(10)]
 
-    assert select_math500_ordinals(docs, sample_size=3, seed=42) == [0, 3, 6]
+    # Repo sampling rule: seeded random draw from the full population,
+    # never a positional first-N slice (unless the sample covers it all).
+    assert select_math500_ordinals(docs, sample_size=3, seed=42) == random.Random(42).sample(range(10), 3)
+    assert select_math500_ordinals(docs, sample_size=3, seed=42) == select_math500_ordinals(
+        docs, sample_size=3, seed=42
+    )
     assert select_math500_ordinals(docs, sample_size=10, seed=42) == list(range(10))
+
+
+def test_select_math500_ordinals_guarantees_one_draw_per_subject() -> None:
+    subjects = ("Algebra", "Geometry", "Number Theory")
+    docs = [{"problem": f"problem-{index}", "subject": subjects[index % len(subjects)]} for index in range(9)]
+
+    one_each = select_math500_ordinals(docs, sample_size=3, seed=42)
+    assert len(one_each) == 3
+    assert {docs[ordinal]["subject"] for ordinal in one_each} == set(subjects)
+
+    with pytest.raises(ValueError, match="cover every subject"):
+        select_math500_ordinals(docs, sample_size=2, seed=42)
 
 
 def test_select_math500_ordinals_rejects_non_positive_sample_size() -> None:
@@ -181,16 +199,25 @@ def test_build_math500_entries_freezes_prompt_hash() -> None:
         assert entry["prompt_sha256"] == expected
 
 
-def test_build_arc_entries_is_positional_first_n() -> None:
+def test_build_arc_entries_is_seeded_random_sample() -> None:
     docs = [{"question": f"question-{index}"} for index in range(6)]
 
     def doc_to_text(doc: dict[str, Any]) -> str:
         return f"Question: {doc['question']}"
 
-    entries = build_arc_entries(docs, sample_size=3, doc_to_text=doc_to_text)
+    entries = build_arc_entries(docs, sample_size=3, doc_to_text=doc_to_text, seed=42)
 
-    assert [entry["id"] for entry in entries] == ["doc:0", "doc:1", "doc:2"]
-    assert entries[2]["prompt_sha256"] == hashlib.sha256(doc_to_text(docs[2]).encode("utf-8")).hexdigest()
+    expected = random.Random(42).sample(range(6), 3)
+    assert [entry["id"] for entry in entries] == [f"doc:{ordinal}" for ordinal in expected]
+    assert entries[0]["prompt_sha256"] == hashlib.sha256(doc_to_text(docs[expected[0]]).encode("utf-8")).hexdigest()
+    # Reproducible for the recorded seed; a full-population sample is all docs.
+    again = build_arc_entries(docs, sample_size=3, doc_to_text=doc_to_text, seed=42)
+    assert again == entries
+    assert [entry["id"] for entry in build_arc_entries(docs, sample_size=6, doc_to_text=doc_to_text)] == [
+        f"doc:{index}" for index in range(6)
+    ]
+    with pytest.raises(ValueError, match="sample_size must be positive"):
+        build_arc_entries(docs, sample_size=0, doc_to_text=doc_to_text)
 
 
 def test_build_a3_manifest_freezes_ids_routes_and_hashes(tmp_path: Path) -> None:
@@ -255,6 +282,7 @@ def test_build_a4_manifest_with_fixture_lmeval_docs(tmp_path: Path) -> None:
     assert manifest["format"] == FORMAT
     assert manifest["variant"] == "A4"
     assert manifest["sample_size"] == 5
+    assert manifest["math_sample_size"] == 5
     assert manifest["seed"] == 42
     assert len(datasets["DS1000"]["tasks"]) == 5
     assert all(task["route"] == "ds1000_harness" for task in datasets["DS1000"]["tasks"])
@@ -265,7 +293,11 @@ def test_build_a4_manifest_with_fixture_lmeval_docs(tmp_path: Path) -> None:
     assert {entry["subject"] for entry in math_entries} == set(subjects)
     assert "launcher-driven" in datasets["MATH-500"]["enforcement"]
     arc_entries = datasets["ARC-Challenge"]["docs"]
-    assert [entry["id"] for entry in arc_entries] == [f"doc:{index}" for index in range(5)]
+    assert [entry["id"] for entry in arc_entries] == [
+        f"doc:{ordinal}" for ordinal in random.Random(42).sample(range(6), 5)
+    ]
+    assert datasets["ARC-Challenge"]["population_size"] == 6
+    assert datasets["MATH-500"]["subject_counts"] == dict.fromkeys(subjects, 3)
     agentic_ids = datasets["Agentic"]["scenario_ids"]
     assert agentic_ids == select_agentic_ids(sample_size=5, seed=42)
     assert len(agentic_ids) == 5
@@ -275,6 +307,36 @@ def test_build_a4_manifest_with_fixture_lmeval_docs(tmp_path: Path) -> None:
 
     rebuilt = build_a4_manifest(root, sample_size=5, seed=42, lmeval_docs=lmeval_docs)
     assert rebuilt == manifest
+
+
+def test_build_a4_manifest_math_covers_every_subject(tmp_path: Path) -> None:
+    root = _custom_project(tmp_path, _ds1000_rows(count_per_group=3), _codereval_rows(count=3))
+    subjects = (
+        "Algebra",
+        "Counting & Probability",
+        "Geometry",
+        "Intermediate Algebra",
+        "Number Theory",
+        "Prealgebra",
+        "Precalculus",
+    )
+    math_docs = [{"problem": f"math-{index}", "subject": subjects[index % len(subjects)]} for index in range(14)]
+    lmeval_docs = LmevalDocs(
+        math500_docs=math_docs,
+        math500_doc_to_text=lambda doc: f"Problem: {doc['problem']}\nAnswer:",
+        arc_docs=[{"question": f"arc-{index}"} for index in range(6)],
+        arc_doc_to_text=lambda doc: f"Question: {doc['question']}",
+    )
+
+    # sample_size=5 < 7 subjects: MATH grows to one seeded draw per subject.
+    manifest = build_a4_manifest(root, sample_size=5, seed=42, lmeval_docs=lmeval_docs)
+
+    assert manifest["math_sample_size"] == 7
+    math_entries = manifest["datasets"]["MATH-500"]["docs"]
+    assert len(math_entries) == 7
+    assert {entry["subject"] for entry in math_entries} == set(subjects)
+    assert manifest["datasets"]["MATH-500"]["subject_counts"] == dict.fromkeys(subjects, 2)
+    assert manifest["datasets"]["MATH-500"]["population_size"] == 14
 
 
 def test_math500_samples_from_entry_derives_frozen_ordinals() -> None:

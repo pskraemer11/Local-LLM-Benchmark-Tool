@@ -11,12 +11,12 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import random
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from comparison_manifest import (
     _package_version,
-    _select_stratified_tasks,
     canonical_task_id,
     select_agentic_ids,
     select_custom_tasks,
@@ -147,28 +147,52 @@ def build_custom_entries(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def select_math500_ordinals(docs: list[dict[str, Any]], sample_size: int, seed: int) -> list[int]:
-    """Select MATH-500 document ordinals, stratified by subject metadata.
+    """Select MATH-500 ordinals as a seeded random sample, stratified by subject.
 
-    The launcher drives the frozen ordinals through lm-eval's ``--samples``
-    (run_benchmarks.run_lmeval/_build_lmeval_cmd), which is why ordinals are
-    frozen instead of a limit: ``--limit`` can only truncate to doc:0..N-1,
-    while ``--samples`` accepts a task-to-index mapping for arbitrary
-    document sets. Subjects are heavily imbalanced (Algebra 124 ... Counting &
-    Probability 38), so a first-N slice would cover only the dataset's early
-    ordering; the repo's shared selection contract (custom_benchmark.subsample_tasks,
-    mirrored by comparison_manifest._select_stratified_tasks) keeps every subject
-    represented. Without subject metadata, evenly spaced ordinals are used
-    instead of a doc:0..N truncation for the same reason.
+    Repo sampling rule (user decision, 23.12.2026): never take the first N
+    documents; draw a reproducible random sample from the full population
+    (seed recorded in the manifest), unless the sample covers the whole
+    population. With subject metadata every subject stratum contributes at
+    least one draw, so ``sample_size`` must be at least the subject count;
+    the remainder is allocated proportionally to stratum size (largest
+    remainder, ties in sorted-subject order). One ``Random(seed)`` sequence
+    draws within each stratum in sorted-subject order over ascending
+    ordinals, which makes the selection byte-reproducible for a given seed.
+    Without subject metadata a plain seeded random sample is drawn.
+    The frozen ordinals are driven through lm-eval's ``--samples`` (see
+    MATH500_ENFORCEMENT); ``--limit`` could only truncate to doc:0..N-1.
     """
     if sample_size < 1:
         raise ValueError("sample_size must be positive")
     if sample_size >= len(docs):
         return list(range(len(docs)))
+    rng = random.Random(seed)
     if docs and all(isinstance(doc.get("subject"), str) and doc.get("subject") for doc in docs):
-        annotated = [dict(doc, _group=str(doc["subject"]), _ordinal=ordinal) for ordinal, doc in enumerate(docs)]
-        selected = _select_stratified_tasks(annotated, sample_size, seed)
-        return [int(doc["_ordinal"]) for doc in selected]
-    return [(index * len(docs)) // sample_size for index in range(sample_size)]
+        groups: dict[str, list[int]] = {}
+        for ordinal, doc in enumerate(docs):
+            groups.setdefault(str(doc["subject"]), []).append(ordinal)
+        subjects = sorted(groups)
+        if sample_size < len(subjects):
+            raise ValueError(
+                "sample_size must cover every subject stratum "
+                f"({sample_size} < {len(subjects)} subjects); increase sample_size"
+            )
+        allocation = dict.fromkeys(subjects, 1)
+        remainder = sample_size - len(subjects)
+        if remainder:
+            total = len(docs)
+            quotas = {subject: (remainder * len(groups[subject])) / total for subject in subjects}
+            for subject in subjects:
+                allocation[subject] += int(quotas[subject])
+            leftover = remainder - sum(int(quotas[subject]) for subject in subjects)
+            by_remainder = sorted(subjects, key=lambda s: (-(quotas[s] - int(quotas[s])), s))
+            for subject in by_remainder[:leftover]:
+                allocation[subject] += 1
+        selected: list[int] = []
+        for subject in subjects:
+            selected.extend(rng.sample(groups[subject], allocation[subject]))
+        return selected
+    return rng.sample(range(len(docs)), sample_size)
 
 
 def build_math500_entries(
@@ -222,11 +246,23 @@ def build_arc_entries(
     docs: list[dict[str, Any]],
     sample_size: int,
     doc_to_text: Callable[[dict[str, Any]], str],
+    seed: int = 42,
 ) -> list[dict[str, Any]]:
-    """Freeze the first N ARC docs (positional contract of run_lmeval --limit)."""
+    """Freeze a seeded random sample of ARC docs (never the positional first N).
+
+    Repo sampling rule: draw from the full population with a recorded seed;
+    only a sample covering the whole population degenerates to all docs.
+    Selection order is the Random(seed) draw order over ascending ordinals.
+    """
+    if sample_size < 1:
+        raise ValueError("sample_size must be positive")
+    count = min(sample_size, len(docs))
+    if count >= len(docs):
+        ordinals = list(range(len(docs)))
+    else:
+        ordinals = random.Random(seed).sample(range(len(docs)), count)
     return [
-        {"id": f"doc:{ordinal}", "prompt_sha256": prompt_sha256(doc_to_text(docs[ordinal]))}
-        for ordinal in range(min(sample_size, len(docs)))
+        {"id": f"doc:{ordinal}", "prompt_sha256": prompt_sha256(doc_to_text(docs[ordinal]))} for ordinal in ordinals
     ]
 
 
@@ -337,8 +373,17 @@ def build_a4_manifest(
     sample_size: int = 5,
     seed: int = 42,
     lmeval_docs: LmevalDocs | None = None,
+    math_sample_size: int | None = None,
 ) -> dict[str, Any]:
-    """Freeze the A4 dataset: sample_size tasks per dataset contract."""
+    """Freeze the A4 dataset: sample_size tasks per dataset contract.
+
+    MATH-500 is stratified by subject with at least one seeded draw per
+    subject, so its effective size is ``max(sample_size, subject_count)``
+    unless ``math_sample_size`` is given explicitly (real population: 7
+    subjects, hence 7 MATH tasks at the default sample_size of 5). ARC is a
+    seeded random sample over the full test population. Every selection
+    records its seed and population size in the manifest entry.
+    """
     if sample_size < 1:
         raise ValueError("sample_size must be positive")
     root = project_root.resolve()
@@ -351,18 +396,30 @@ def build_a4_manifest(
     docs = lmeval_docs if lmeval_docs is not None else _load_lmeval_docs(root)
     ds1000_tasks = select_custom_tasks(ds1000_source, sample_size, seed)
     codereval_tasks = select_custom_tasks(codereval_source, sample_size, seed)
+    subject_counts: dict[str, int] = {}
+    for doc in docs.math500_docs:
+        subject = doc.get("subject")
+        if isinstance(subject, str) and subject:
+            subject_counts[subject] = subject_counts.get(subject, 0) + 1
+    if math_sample_size is not None:
+        effective_math_size = math_sample_size
+    elif subject_counts:
+        effective_math_size = max(sample_size, len(subject_counts))
+    else:
+        effective_math_size = sample_size
     math_entries = build_math500_entries(
         docs.math500_docs,
-        select_math500_ordinals(docs.math500_docs, sample_size, seed),
+        select_math500_ordinals(docs.math500_docs, effective_math_size, seed),
         docs.math500_doc_to_text,
     )
-    arc_entries = build_arc_entries(docs.arc_docs, sample_size, docs.arc_doc_to_text)
+    arc_entries = build_arc_entries(docs.arc_docs, sample_size, docs.arc_doc_to_text, seed)
     ds1000_entries = build_custom_entries(ds1000_tasks)
     codereval_entries = build_custom_entries(codereval_tasks)
     return {
         "format": FORMAT,
         "variant": "A4",
         "sample_size": sample_size,
+        "math_sample_size": effective_math_size,
         "seed": seed,
         "datasets": {
             "DS1000": {
@@ -384,7 +441,13 @@ def build_a4_manifest(
                 "task": "minerva_math500",
                 "doc_source": "HuggingFaceH4/MATH-500",
                 "package_version": _package_version("lm-eval"),
-                "selection_contract": "subject-stratified ordinals via the shared stratified-selection contract",
+                "selection_contract": (
+                    "stratified seeded random sample: at least one draw per subject "
+                    f"(seed={seed}); subjects sorted, one Random(seed) sequence"
+                ),
+                "seed": seed,
+                "population_size": len(docs.math500_docs),
+                "subject_counts": dict(sorted(subject_counts.items())),
                 "enforcement": MATH500_ENFORCEMENT,
                 "docs": math_entries,
             },
@@ -392,7 +455,12 @@ def build_a4_manifest(
                 "benchmark": "ARC-Challenge",
                 "task": "arc_challenge_chat",
                 "package_version": _package_version("lm-eval"),
-                "selection_contract": "first N test docs (positional), verified from lm_eval sample logs",
+                "selection_contract": (
+                    f"seeded random sample over the full test population (seed={seed}), "
+                    "driven via lm-eval --samples ordinals and verified from sample logs"
+                ),
+                "seed": seed,
+                "population_size": len(docs.arc_docs),
                 "docs": arc_entries,
             },
             "Agentic": {
