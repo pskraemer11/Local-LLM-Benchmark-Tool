@@ -116,6 +116,25 @@ def test_classify_task_route_mirrors_evaluate_code_dispatch() -> None:
     assert classify_task_route({}) == "worker"
 
 
+def test_classify_task_route_matches_review_reproducers() -> None:
+    # parse_tests_field runs strings through ast.literal_eval, so "[ ]"
+    # normalizes to an empty test list exactly like "[]" and the harness
+    # marker in code_context decides the route.
+    assert classify_task_route({"tests": "[ ]", "code_context": "test_execution(code)"}) == "ds1000_harness"
+    # _extract_setup_code appends the prompt's pre-SOLUTION code blocks to the
+    # setup, so the harness marker may live in the prompt prefix alone.
+    prefix_prompt = "Some task text\n<code>extra = 1\ntest_execution(code)\n</code>\n# SOLUTION START\nsolution"
+    assert (
+        classify_task_route({"tests": "[]", "code_context": "import numpy as np", "prompt": prefix_prompt})
+        == "ds1000_harness"
+    )
+    # The same marker behind the SOLUTION marker is not part of the setup.
+    suffix_prompt = "Some task text\n# SOLUTION START\n<code>test_execution(code)</code>"
+    assert (
+        classify_task_route({"tests": "[]", "code_context": "import numpy as np", "prompt": suffix_prompt}) == "worker"
+    )
+
+
 def test_select_math500_ordinals_stratifies_by_subject() -> None:
     subjects = ("Algebra", "Geometry", "Number Theory")
     docs = [{"problem": f"problem-{index}", "subject": subjects[index % len(subjects)]} for index in range(9)]
@@ -135,6 +154,15 @@ def test_select_math500_ordinals_evenly_spread_without_subject() -> None:
 
     assert select_math500_ordinals(docs, sample_size=3, seed=42) == [0, 3, 6]
     assert select_math500_ordinals(docs, sample_size=10, seed=42) == list(range(10))
+
+
+def test_select_math500_ordinals_rejects_non_positive_sample_size() -> None:
+    docs = [{"problem": "problem-0", "subject": "Algebra"}]
+
+    with pytest.raises(ValueError, match="sample_size must be positive"):
+        select_math500_ordinals(docs, sample_size=0, seed=42)
+    with pytest.raises(ValueError, match="sample_size must be positive"):
+        select_math500_ordinals([], sample_size=0, seed=42)
 
 
 def test_build_math500_entries_freezes_prompt_hash() -> None:
@@ -192,6 +220,13 @@ def test_build_a3_manifest_rejects_stale_coder_eval_reference(tmp_path: Path) ->
 
     with pytest.raises(ValueError, match="task_manifest"):
         build_a3_manifest(root, ds1000_sample_size=2, seed=42)
+
+
+def test_build_a3_manifest_rejects_non_positive_ds1000_sample_size(tmp_path: Path) -> None:
+    root = _custom_project(tmp_path, _ds1000_rows(), _codereval_rows())
+
+    with pytest.raises(ValueError, match="ds1000_sample_size must be positive"):
+        build_a3_manifest(root, ds1000_sample_size=0, seed=42)
 
 
 def test_build_a4_manifest_with_fixture_lmeval_docs(tmp_path: Path) -> None:

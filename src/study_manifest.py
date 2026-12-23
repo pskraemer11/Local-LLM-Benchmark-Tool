@@ -8,8 +8,10 @@ contract across all five pipelines.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
+import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from comparison_manifest import (
@@ -35,8 +37,11 @@ AGENTIC_CONFIG_SOURCE = "src/benchmark_config.py"
 ROUTE_WORKER = "worker"
 ROUTE_DS1000_HARNESS = "ds1000_harness"
 MATH500_ENFORCEMENT = (
-    "manifest-only: lm-eval --limit truncates to doc:0..N-1 and cannot enforce "
-    "stratified document IDs; run-side enforcement is an open gap"
+    "manifest-only (launcher pending --samples plumbing): the repo's run_lmeval wiring "
+    "passes only --limit (src/run_benchmarks.py:1619 and :968), which truncates to "
+    "doc:0..N-1; lm-eval 0.4.13 offers --samples/-E and simple_evaluate(samples=...), "
+    "but the launcher has no --samples plumbing yet, so the frozen ordinals are not "
+    "drivable by a run today"
 )
 
 
@@ -54,15 +59,46 @@ class LmevalDocs(NamedTuple):
 
 
 def _has_tests(task: dict[str, Any]) -> bool:
-    # Boolean mirror of custom_benchmark.parse_tests_field: empty lists and
-    # "[]"-style strings mean "no tests"; any other string acts as a test.
+    # Boolean mirror of custom_benchmark.parse_tests_field: strings go
+    # through ast.literal_eval, so "[ ]" normalizes to an empty list exactly
+    # like "[]" and means "no tests"; any other normalization is non-empty.
     field = task.get("tests")
     if isinstance(field, list):
         return bool(field)
     if isinstance(field, str):
         stripped = field.strip()
-        return bool(stripped) and stripped != "[]"
+        if not stripped or stripped == "[]":
+            return False
+        try:
+            parsed = ast.literal_eval(stripped)
+        except (ValueError, SyntaxError):
+            return True
+        if isinstance(parsed, list):
+            return bool(parsed)
+        return True
     return False
+
+
+_SOLUTION_MARKERS = ("# SOLUTION START", "BEGIN SOLUTION\n<code>")
+
+
+def _prompt_setup_addition(task: dict[str, Any]) -> str:
+    # Mirror custom_benchmark._extract_setup_code's prompt handling: the code
+    # blocks (or the bare text) before the first SOLUTION marker are appended
+    # to the run's setup code, so the harness marker may live in the prompt
+    # even when code_context does not define it.
+    prompt = task.get("prompt")
+    if not isinstance(prompt, str):
+        return ""
+    for marker in _SOLUTION_MARKERS:
+        index = prompt.find(marker)
+        if index >= 0:
+            prefix = prompt[:index]
+            code_blocks = re.findall(r"<code>(.*?)</code>", prefix, re.DOTALL)
+            if code_blocks:
+                return "\n".join(code_blocks)
+            return prefix.strip()
+    return ""
 
 
 def _has_harness_marker(task: dict[str, Any]) -> bool:
@@ -70,7 +106,8 @@ def _has_harness_marker(task: dict[str, Any]) -> bool:
         value = task.get(key)
         if isinstance(value, str) and "test_execution" in value:
             return True
-    return False
+    addition = _prompt_setup_addition(task)
+    return bool(addition) and "test_execution" in addition
 
 
 def classify_task_route(task: dict[str, Any]) -> str:
@@ -78,8 +115,9 @@ def classify_task_route(task: dict[str, Any]) -> str:
 
     evaluate_code takes the DS1000 harness path only when the normalized
     tests list is empty and the setup code (run-derived from ``code_context``
-    for data_science, the ``setup_code`` field for codereval) defines
-    ``test_execution``. Every other task is executed by the sandbox worker.
+    plus the prompt's pre-SOLUTION code blocks for data_science, the
+    ``setup_code`` field for codereval) defines ``test_execution``. Every
+    other task is executed by the sandbox worker.
     """
     if not _has_tests(task) and _has_harness_marker(task):
         return ROUTE_DS1000_HARNESS
@@ -111,17 +149,22 @@ def build_custom_entries(tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def select_math500_ordinals(docs: list[dict[str, Any]], sample_size: int, seed: int) -> list[int]:
     """Select MATH-500 document ordinals, stratified by subject metadata.
 
-    lm-eval 0.4.13 has no per-document selection (``--limit`` only truncates
-    to doc:0..N-1), so a subject-stratified subset can be frozen here but not
-    be enforced by run_lmeval yet; that gap is why the manifest stores the
-    ordinals instead of a limit. Subjects are heavily imbalanced (Algebra
-    124 ... Counting & Probability 38), so a first-N slice would cover only
-    the dataset's early ordering; the repo's shared selection contract
-    (custom_benchmark.subsample_tasks, mirrored by
+    The repo's run_lmeval wiring passes only ``--limit``
+    (src/run_benchmarks.py:1619/:968), which truncates to doc:0..N-1; lm-eval
+    0.4.13 itself offers ``--samples``/``-E`` and
+    ``simple_evaluate(samples=...)``, but the launcher has no ``--samples``
+    plumbing yet, so a subject-stratified subset can be frozen here while the
+    frozen ordinals are not drivable by a run today; that gap is why the
+    manifest stores the ordinals instead of a limit. Subjects are heavily
+    imbalanced (Algebra 124 ... Counting & Probability 38), so a first-N slice
+    would cover only the dataset's early ordering; the repo's shared selection
+    contract (custom_benchmark.subsample_tasks, mirrored by
     comparison_manifest._select_stratified_tasks) keeps every subject
     represented. Without subject metadata, evenly spaced ordinals are used
     instead of a doc:0..N truncation for the same reason.
     """
+    if sample_size < 1:
+        raise ValueError("sample_size must be positive")
     if sample_size >= len(docs):
         return list(range(len(docs)))
     if docs and all(isinstance(doc.get("subject"), str) and doc.get("subject") for doc in docs):
@@ -213,6 +256,8 @@ def _count_routes(entries: list[dict[str, Any]]) -> dict[str, int]:
 
 def build_a3_manifest(project_root: Path, ds1000_sample_size: int = 18, seed: int = 42) -> dict[str, Any]:
     """Freeze the A3 dataset: all CoderEval reference IDs plus a seeded DS1000 subset."""
+    if ds1000_sample_size < 1:
+        raise ValueError("ds1000_sample_size must be positive")
     root = project_root.resolve()
     ds1000_source = root / CUSTOM_SOURCES["DS1000"]
     codereval_source = root / CUSTOM_SOURCES["CoderEval"]
