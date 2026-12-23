@@ -16,7 +16,7 @@ coverage>=7.0
 ruff>=0.4
 
 # Typecheck
-mypy>=1.10
+mypy>=2.5.0
 types-requests
 types-PyYAML
 nvidia-ml-py>=13.0  # NVIDIA NVML bindings; import namespace remains pynvml
