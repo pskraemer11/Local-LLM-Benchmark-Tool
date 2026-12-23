@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Dependabot-Cool-down von 7 Tagen (23.12.2026)
+
+- **fix(ci):** `.github/dependabot.yml` erhält für `pip` und `github-actions` jeweils `cooldown: default-days: 7`. Warum: zizmor (v1.33.1, CI-Lauf 51343591634, PR #9) meldete zweimal `dependabot-cooldown`, weil der implizite Standard unter 7 Tagen liegt; die Schwelle wird nicht abgesenkt.
+
 ## pytest-Konventionen und Drift-Skip nachgezogen (23.12.2026)
 
 - **fix(test):** `pytest/conftest.py` spiegelt jetzt den `tmp_path`-Override aus `tests/conftest.py` (eigener Ordner ohne `mode` unter `pytest/artifacts/`, Aufräumen per `shutil.rmtree(ignore_errors=True)`); `pytest/README.md` nennt keinen `--basetemp`-Lauf mehr; `test_template_drift` behandelt eine fehlende `data/model_registry.yaml` als leere Registry (Skip statt `FileNotFoundError` auf frischem Clone) und cached die GGUF-Template-Auflösung per `lru_cache`; der Dependabot-Kommentar verweist auf `requirements-dev.txt`. Warum: Review-Auflagen zu den pytest-Quellen — Sandbox-sichere Temp-Ordner ohne `--basetemp`, ehrlicher Skip ohne lokale Registry, keine Wiederholung der GGUF-Auflösung je parametrisiertem Fall.
