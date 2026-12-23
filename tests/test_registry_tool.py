@@ -82,12 +82,12 @@ def test_shared_inventory_reuses_gguf_header_snapshot(tmp_path) -> None:
     path = tmp_path / "model.gguf"
     path.write_bytes(b"test")
     inventory = rt.RegistryInventory({}, [], [], [], [])
-    header = (32, 4096, True, 131072, 64)
+    header = (32, 4096, True, 131072, 64, 8)
     with (
         patch.object(
             rt,
             "_read_gguf_header_details",
-            return_value=(*header, "qwen3moe"),
+            return_value=(*header[:5], "qwen3moe", header[5]),
         ) as read_header,
     ):
         first = rt._read_gguf_header_snapshot(str(path), inventory)
@@ -203,7 +203,7 @@ def test_add_uses_main_gguf_size_not_lm_studio_aggregate(tmp_path, monkeypatch) 
     monkeypatch.setattr(rt, "_is_support_file", lambda *_args: False)
     monkeypatch.setattr(rt, "_find_gguf_relative_path", lambda _path: main_gguf)
     monkeypatch.setattr(rt, "_classify_arch", lambda *_args: "dense")
-    monkeypatch.setattr(rt, "_read_gguf_arch", lambda _path: (1, 2, False, 32768, None))
+    monkeypatch.setattr(rt, "_read_gguf_arch", lambda _path: (1, 2, False, 32768, None, None))
 
     rt.cmd_add(
         [
@@ -1046,7 +1046,7 @@ class TestGuiConfigRegistrySync:
         assert entry["v_cache"] == "q8_0"
         save_registry.assert_called_once_with(registry)
 
-    def test_write_experts_mode_imports_only_tested_runtime_value(self, tmp_path):
+    def test_write_experts_mode_does_not_import_lms_runtime_value(self, tmp_path):
         registry, registry_path, configs = self._registry_and_configs(tmp_path)
         registry["publisher/model@q4_k_m"]["experts"] = 16
         configs[0]["num_experts"] = 24
@@ -1059,15 +1059,16 @@ class TestGuiConfigRegistrySync:
             rt.cmd_sync_from_configs(write_experts=True)
 
         entry = registry["publisher/model@q4_k_m"]
-        assert entry["experts"] == 24
+        # B-a: experts is GGUF-owned and no longer imported from LM Studio.
+        assert entry["experts"] == 16
         assert entry["context_length"] == 16384
         assert entry["offload"] == 1.0
         assert entry["useUnifiedKvCache"] is False
         assert entry["k_cache"] == "q8_0"
         assert entry["v_cache"] == "q8_0"
-        save_registry.assert_called_once_with(registry)
+        save_registry.assert_not_called()
 
-    def test_import_mode_reads_loaded_lms_expert_value_when_json_omits_it(self, tmp_path, capsys):
+    def test_import_mode_does_not_import_loaded_lms_expert_value(self, tmp_path, capsys):
         registry, registry_path, configs = self._registry_and_configs(tmp_path)
         entry = registry["publisher/model@q4_k_m"]
         entry.update({"arch": "moe", "max_experts": 32})
@@ -1095,8 +1096,9 @@ class TestGuiConfigRegistrySync:
         ):
             rt.cmd_sync_from_configs(write=True)
 
-        assert entry["experts"] == 24
-        assert "LM Studio native API loaded instance" in capsys.readouterr().out
+        # B-a: loaded LM Studio expert values are not imported any more.
+        assert "experts" not in entry
+        assert "LM Studio native API loaded instance" not in capsys.readouterr().out
         save_registry.assert_called_once_with(registry)
 
     def test_live_lms_expert_conflict_is_not_imported(self, tmp_path, capsys):
@@ -1128,7 +1130,7 @@ class TestGuiConfigRegistrySync:
             rt.cmd_sync_from_configs(write=True)
 
         assert "experts" not in entry
-        assert "exceeds GGUF-owned max_experts=16" in capsys.readouterr().out
+        assert "exceeds GGUF-owned max_experts=16" not in capsys.readouterr().out
         save_registry.assert_called_once_with(registry)
 
     def test_loaded_lms_expert_instances_with_disagreement_are_ambiguous(self):
@@ -1703,24 +1705,26 @@ class TestReadGgufArchReasoning:
     def test_reasoning_detected_when_template_after_arch(self, tmp_path):
         p = tmp_path / "model.gguf"
         p.write_bytes(_make_mini_gguf(48, 5120, "{% if enable_thinking %}<think>{% endif %}"))
-        nl, hd, is_reasoning, ctx, exp = rt._read_gguf_arch(str(p))
+        nl, hd, is_reasoning, ctx, exp, used = rt._read_gguf_arch(str(p))
         assert nl == 48
         assert hd == 5120
         assert is_reasoning is True
         assert ctx == 16384
         assert exp is None  # kein expert_count-Key in Mini-GGUF
+        assert used is None  # kein expert_used_count-Key in Mini-GGUF
 
     def test_no_template_yields_unknown(self, tmp_path):
         p = tmp_path / "model.gguf"
         p.write_bytes(_make_mini_gguf(48, 5120, None))
-        nl, hd, is_reasoning, ctx, exp = rt._read_gguf_arch(str(p))
+        nl, hd, is_reasoning, ctx, exp, used = rt._read_gguf_arch(str(p))
         assert (nl, hd, is_reasoning, ctx) == (48, 5120, None, 16384)
         assert exp is None
+        assert used is None
 
     def test_corrupt_file_yields_none(self, tmp_path):
         p = tmp_path / "broken.gguf"
         p.write_bytes(b"not a gguf file")
-        assert rt._read_gguf_arch(str(p)) == (None, None, None, None, None)
+        assert rt._read_gguf_arch(str(p)) == (None, None, None, None, None, None)
 
 
 class TestDetectReasoningFromTemplate:
@@ -3338,7 +3342,7 @@ class TestFindGgufArchForKey:
 class TestCmdSyncFromGguf:
     """Auto-Fix-Verhalten: Abweichungen werden korrigiert, Konformität bleibt stehen."""
 
-    def _run(self, tmp_path, registry, lms_models, gguf_data, gguf_moe):
+    def _run(self, tmp_path, registry, lms_models, gguf_data, gguf_moe, gguf_used=None):
         path = _write_registry(tmp_path, registry)
         models_dir = tmp_path / "models"
         with (
@@ -3351,6 +3355,7 @@ class TestCmdSyncFromGguf:
                 *gguf_data.get(p, (None, None, None, None)),
                 int(bool(gguf_moe.get(p, False))),
                 None,
+                (gguf_used or {}).get(p),
             )
             rt.cmd_sync_from_gguf()
         return rt.load_registry(path)
@@ -3384,6 +3389,24 @@ class TestCmdSyncFromGguf:
         assert e["max_context_length"] == 131072
         assert e["arch"] == "moe"
         assert e["reasoning"] == "instruct"  # gesetzt -> unangetastet
+
+    def test_writes_expert_used_count_as_experts(self, tmp_path):
+        reg = {
+            "unsloth/glm-4.7-flash@q6_k": {
+                "arch": "moe",
+                "n_layers": 61,
+                "hidden_dim": 5120,
+                "max_context_length": 131072,
+                "experts": 4,
+            }
+        }
+        gguf_path = self._gguf_path(tmp_path, "unsloth/GLM-4.7-Flash-GGUF/GLM-4.7-Flash-Q6_K.gguf")
+        lms = [self._lms("GLM-4.7-Flash", "unsloth/GLM-4.7-Flash-GGUF/GLM-4.7-Flash-Q6_K.gguf")]
+        gguf = {gguf_path: (61, 5120, True, 131072)}
+        out = self._run(tmp_path, reg, lms, gguf, {gguf_path: True}, {gguf_path: 8})
+        e = out["unsloth/glm-4.7-flash@q6_k"]
+        assert e["experts"] == 8  # GGUF expert_used_count (B-a)
+        assert e["max_experts"] == 1
 
     def test_conformant_entries_untouched(self, tmp_path):
         reg = {
@@ -3456,7 +3479,8 @@ class TestPipelineDriftExitCode:
     def test_drift_checks_constant(self):
         assert "config_context_drift" not in rt._DRIFT_CHECKS
         assert "config_context_too_small" not in rt._DRIFT_CHECKS
-        assert "config_experts_drift" in rt._DRIFT_CHECKS
+        assert "config_experts_drift" not in rt._DRIFT_CHECKS
+        assert "config_experts_drift" in rt._VALIDATION_ADVISORY_CHECKS
         assert "runtime_experts_missing" in rt._DRIFT_CHECKS
         assert "gguf_header_drift" in rt._DRIFT_CHECKS
 

@@ -77,7 +77,7 @@ class InventorySnapshot:
     gguf_candidates_loaded: bool = False
     gguf_header_cache: dict[
         tuple[str, int, int],
-        tuple[tuple[int | None, int | None, bool | None, int | None, int | None], str | None],
+        tuple[tuple[int | None, int | None, bool | None, int | None, int | None, int | None], str | None],
     ] = field(default_factory=dict)
     identity_links: dict[str, IdentityLink] = field(default_factory=dict)
     # Explicit saved file inventories cover only these verified physical roots.

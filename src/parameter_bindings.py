@@ -57,14 +57,19 @@ def parameter_binding(field: str) -> ParameterBinding | None:
 
 
 def config_sync_fields(*, context_only: bool = False, experts_only: bool = False) -> tuple[tuple[str, str], ...]:
-    """Return the LM Studio fields eligible for the corresponding sync mode."""
+    """Return the LM Studio fields eligible for the corresponding sync mode.
+
+    ``experts`` is GGUF-owned (``expert_used_count``, see field_owner) and is
+    therefore never synced from LM Studio configs; ``experts_only`` is kept
+    for CLI compatibility and intentionally yields no fields.
+    """
     fields: tuple[str, ...]
     if context_only:
         fields = ("context_length",)
     elif experts_only:
-        fields = ("experts",)
+        fields = ()
     else:
-        fields = ("offload", "useUnifiedKvCache", "context_length", "k_cache", "v_cache", "experts")
+        fields = ("offload", "useUnifiedKvCache", "context_length", "k_cache", "v_cache")
     result: list[tuple[str, str]] = []
     for field in fields:
         lmstudio_field = _BY_REGISTRY_FIELD[field].lmstudio_field

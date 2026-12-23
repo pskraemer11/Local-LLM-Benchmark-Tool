@@ -18,8 +18,9 @@ Wichtige Felder:
   - useUnifiedKvCache: Formel (>= 12 GB -> True) + Ausnahmen
     (gemma-4, kimi-linear, gpt-oss -> immer True, vertragen keine KV-Quant)
   - context_length: Registry-SSOT (Benchmark-Wert, <= GGUF-Native-Max)
-  - experts: selected LM Studio runtime expert count, imported from the
-    tested JSON config and passed to the native load API
+  - experts: GGUF expert_used_count (auto-fix via sync-from-gguf); the same
+    Registry value is passed to LM Studio as loaded experts and to llama.cpp
+    as the expert_used_count override (existing dual-use semantics)
   - max_experts: immutable GGUF architectural maximum; never use it as the
     selected runtime count automatically
 """
@@ -142,8 +143,8 @@ FIELD_OWNERSHIP: dict[str, FieldRule] = {
         description="Sampling values and compact provenance per registry model",
     ),
     "experts": FieldRule(
-        "config", "registry", False,
-        description="Selected runtime expert count from the tested LM Studio config",
+        "gguf", "registry", True,
+        description="expert_used_count aus GGUF-Header (Auto-Fix via sync-from-gguf)",
     ),
     "max_experts": FieldRule(
         "gguf", "registry", True,

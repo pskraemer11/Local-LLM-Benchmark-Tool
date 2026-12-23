@@ -55,7 +55,8 @@ spelling of `full`; both use the same workflow and options.
 Model identity is `publisher/model@quant`. LM Studio's displayed model size
 may include helper files such as `mmproj`; `file_size_bytes` comes from the
 main GGUF file. `max_context_length` and `max_experts` are immutable GGUF
-limits; `context_length` and `experts` are selected Registry runtime values.
+limits; `context_length` is a selected Registry runtime value and `experts`
+is the GGUF `expert_used_count` (written by sync-from-gguf).
 
 Sampling research is not automatic. `sync --refresh-sampling` performs a web
 search and may take several minutes. Models without a local benchmark pipeline
@@ -2974,7 +2975,7 @@ def cmd_add(
 
         # Auto-fill arch data from GGUF file if available
         if full_path is not None:
-            nl, hd, is_reasoning, ctx, _ = _read_gguf_arch(str(full_path))
+            nl, hd, is_reasoning, ctx, _, _expert_used = _read_gguf_arch(str(full_path))
             if nl and hd:
                 entry["n_layers"] = int(nl)
                 entry["hidden_dim"] = int(hd)
@@ -3608,9 +3609,11 @@ def cmd_sync_from_configs(
     untouched. Conflicting values across configs for one registry entry are
     reported and skipped. When ``installed_models`` is provided by ``sync``,
     configs with no matching current LMS inventory entry are ignored as stale
-    runtime artifacts. ``write_experts=True`` is the narrow variant for the
-    selected LM Studio runtime expert count. The GGUF architectural maximum
-    is kept separately as ``max_experts``.
+    runtime artifacts. ``write_experts=True`` is retained for CLI
+    compatibility only: ``experts`` is GGUF-owned (``expert_used_count``,
+    written by sync-from-gguf) and is no longer imported from LM Studio
+    configs or loaded instances. The GGUF architectural maximum is kept
+    separately as ``max_experts``.
     """
     if write_context or write_experts:
         write = True
@@ -4171,13 +4174,14 @@ def cmd_migrate_keys() -> None:
 
 def _read_gguf_header_details(
     model_path: str,
-) -> tuple[int | None, int | None, bool | None, int | None, int | None, str | None]:
+) -> tuple[int | None, int | None, bool | None, int | None, int | None, str | None, int | None]:
     """Read required architecture/runtime metadata directly from the GGUF header.
 
     Returns (block_count, embedding_length, is_reasoning, context_length,
-    expert_count, general.architecture)
+    expert_count, general.architecture, expert_used_count)
     where is_reasoning is True/False if the chat_template was readable (else None),
-    and expert_count is the MoE expert count or None if the key is absent.
+    expert_count is the total MoE expert count and expert_used_count is the
+    number of experts used per token; both are None if the key is absent.
 
     This intentionally reads only GGUF metadata. ``gguf.GGUFReader`` may map the
     entire tensor file and is therefore unsuitable for parallel inventory scans.
@@ -4205,16 +4209,18 @@ def _read_gguf_header_details(
         return (
             integer(".block_count"), integer(".embedding_length"), reasoning,
             integer(".context_length"), integer(".expert_count"), architecture,
+            integer(".expert_used_count"),
         )
     except (OSError, ValueError, struct.error):
-        return None, None, None, None, None, None
+        return None, None, None, None, None, None, None
 
 
 def _read_gguf_arch(
     model_path: str,
-) -> tuple[int | None, int | None, bool | None, int | None, int | None]:
-    """Read n_layers, hidden_dim, reasoning, context_length and expert_count."""
-    return _read_gguf_header_details(model_path)[:5]
+) -> tuple[int | None, int | None, bool | None, int | None, int | None, int | None]:
+    """Read n_layers, hidden_dim, reasoning, context, expert_count, expert_used_count."""
+    details = _read_gguf_header_details(model_path)
+    return (*details[:5], details[6] if len(details) > 6 else None)
 
 
 def _read_gguf_base_arch(model_path: str) -> str | None:
@@ -4225,24 +4231,27 @@ def _read_gguf_base_arch(model_path: str) -> str | None:
 def _read_gguf_header_snapshot(
     model_path: str,
     inventory: RegistryInventory | None = None,
-) -> tuple[tuple[int | None, int | None, bool | None, int | None, int | None], str | None]:
+) -> tuple[tuple[int | None, int | None, bool | None, int | None, int | None, int | None], str | None]:
     """Read and, for a sync run, reuse all GGUF metadata needed by its stages."""
     if inventory is None:
         details = _read_gguf_header_details(model_path)
-        return details[:5], details[5]
+        return (*details[:5], details[6] if len(details) > 6 else None), details[5]
     try:
         resolved_path = Path(model_path).resolve(strict=True)
         stat = resolved_path.stat()
     except OSError:
         details = _read_gguf_header_details(model_path)
-        return details[:5], details[5]
+        return (*details[:5], details[6] if len(details) > 6 else None), details[5]
     cache_key = (os.path.normcase(str(resolved_path)).casefold(), stat.st_size, stat.st_mtime_ns)
     cached = inventory.gguf_header_cache.get(cache_key)
     if cached is None:
         details = _read_gguf_header_details(str(resolved_path))
-        cached = (details[:5], details[5])
+        cached = ((*details[:5], details[6] if len(details) > 6 else None), details[5])
         inventory.gguf_header_cache[cache_key] = cached
-    return cast("tuple[tuple[int | None, int | None, bool | None, int | None, int | None], str | None]", cached)
+    return cast(
+        "tuple[tuple[int | None, int | None, bool | None, int | None, int | None, int | None], str | None]",
+        cached,
+    )
 
 
 _REASONING_TOKEN_RE = re.compile(
@@ -4496,7 +4505,7 @@ def _identity_gguf_headers(
     reg: dict[str, Any],
     lms_models: list[dict[str, Any]] | None = None,
     inventory: RegistryInventory | None = None,
-) -> dict[str, tuple[tuple[int | None, int | None, bool | None, int | None, int | None], str | None]]:
+) -> dict[str, tuple[tuple[int | None, int | None, bool | None, int | None, int | None, int | None], str | None]]:
     """Read headers only through an unambiguous, complete IdentityLink."""
     if inventory is None:
         models = lms_models if lms_models is not None else _benchmark_lms_models(_run_lms_ls())
@@ -4554,6 +4563,9 @@ def cmd_sync_from_gguf(
     gguf_family = {key: family for key, (_facts, family) in headers.items() if family}
     gguf_moe = {key: bool(facts[4]) for key, (facts, _family) in headers.items() if facts[4] is not None}
     gguf_max_experts = {key: int(facts[4]) for key, (facts, _family) in headers.items() if facts[4]}
+    gguf_experts = {
+        key: int(facts[5]) for key, (facts, _family) in headers.items() if len(facts) > 5 and facts[5]
+    }
     print(f"  -> {len(headers)} eindeutig gebundene GGUF-Header")
 
     print("[4] Registry-Einträge mit GGUF-Quelle abgleichen (Auto-Fix) ...")
@@ -4586,6 +4598,16 @@ def cmd_sync_from_gguf(
             old = entry.get("max_experts")
             entry["max_experts"] = max_experts
             fixes.append(f"{key}: max_experts {old!r} -> {max_experts} (GGUF expert_count)")
+
+        # B-a: experts is the GGUF expert_used_count. The same Registry value
+        # is passed to LM Studio as the loaded expert count (model_registry.py)
+        # and to llama.cpp as the expert_used_count override; that dual use
+        # is the existing semantics and is intentionally not changed here.
+        experts_used = gguf_experts.get(key)
+        if experts_used is not None and entry.get("experts") != experts_used:
+            old = entry.get("experts")
+            entry["experts"] = experts_used
+            fixes.append(f"{key}: experts {old!r} -> {experts_used} (GGUF expert_used_count)")
 
         if ctx is not None and entry.get("max_context_length") != ctx:
             old = entry.get("max_context_length")
@@ -5029,6 +5051,9 @@ def _gguf_drift_errors(reg: dict[str, Any], inventory: RegistryInventory | None 
     }
     gguf_moe = {key: bool(facts[4]) for key, (facts, _family) in headers.items() if facts[4] is not None}
     gguf_max_experts = {key: int(facts[4]) for key, (facts, _family) in headers.items() if facts[4]}
+    gguf_experts = {
+        key: int(facts[5]) for key, (facts, _family) in headers.items() if len(facts) > 5 and facts[5]
+    }
 
     out: list[str] = []
     for key, entry in reg.items():
@@ -5048,6 +5073,12 @@ def _gguf_drift_errors(reg: dict[str, Any], inventory: RegistryInventory | None 
         if max_experts is not None and entry.get("max_experts") != max_experts:
             out.append(
                 f"{key}: max_experts={entry.get('max_experts')} vs GGUF={max_experts} "
+                "(Quelle: gguf, Auto-Fix via sync-from-gguf)"
+            )
+        experts_used = gguf_experts.get(key)
+        if experts_used is not None and entry.get("experts") != experts_used:
+            out.append(
+                f"{key}: experts={entry.get('experts')} vs GGUF expert_used_count={experts_used} "
                 "(Quelle: gguf, Auto-Fix via sync-from-gguf)"
             )
         if ctx is not None and entry.get("max_context_length") != ctx:
@@ -5373,8 +5404,9 @@ def cmd_validate(
                 f"{match}: Config contextLength={cfg_ctx} <= 0 (invalid, {cfg['json_path']})"
             )
 
-        # experts is the selected LM Studio runtime value. It is distinct
-        # from the immutable GGUF max_experts architecture limit.
+        # experts is the GGUF expert_used_count (sync-from-gguf, B-a). It is
+        # distinct from the immutable GGUF max_experts architecture limit.
+        # Config drift below is advisory only: Registry wins, JSON ignored.
         reg_experts = entry.get("experts")
         cfg_experts_valid = (
             isinstance(cfg_experts, int)
@@ -5414,8 +5446,8 @@ def cmd_validate(
         # JSON-Configs werden ignoriert — Benchmark überschreibt alle Parameter
         # explizit via API. Drift-Check entfernt, da Configs irrelevant.
 
-    # Every MoE Registry entry must document the selected runtime value. Do
-    # not silently use max_experts as a fallback: it may exceed available VRAM.
+    # Every MoE Registry entry must carry its GGUF expert_used_count as
+    # experts. Do not silently use max_experts as a fallback: it may exceed VRAM.
     for model_key, entry in reg.items():
         if not isinstance(entry, dict) or str(entry.get("arch", "")).casefold() != "moe":
             continue
@@ -5426,8 +5458,8 @@ def cmd_validate(
             and runtime_experts > 0
         ):
             errors["runtime_experts_missing"].append(
-                f"{model_key}: MoE runtime experts missing; import the tested LM Studio "
-                "value with sync --import-lms-settings while its model is loaded"
+                f"{model_key}: MoE experts missing; run sync-from-gguf to write the "
+                "GGUF expert_used_count"
             )
         max_experts = entry.get("max_experts")
         if (
@@ -5557,6 +5589,7 @@ _VALIDATION_ADVISORY_CHECKS = frozenset(
         "config_context_drift",
         "config_context_too_small",
         "config_np_ukv_drift",
+        "config_experts_drift",
         "publisherless_identity_ambiguity",
     }
 )
@@ -5572,9 +5605,9 @@ def _blocking_validation_errors(errors: dict[str, list[str]]) -> dict[str, list[
 
 
 # Registry/runtime ownership conflicts that make pipeline full fail.
-# LM Studio context values are local runtime artifacts; Registry context is SSOT.
+# LM Studio context/experts values are local runtime artifacts; Registry is
+# SSOT (config_context_drift/config_experts_drift are advisory, see above).
 _DRIFT_CHECKS = (
-    "config_experts_drift",
     "runtime_experts_missing",
     "runtime_experts_exceed_max",
     "gguf_header_drift",

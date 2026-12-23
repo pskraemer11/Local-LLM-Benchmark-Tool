@@ -6,6 +6,13 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## MoE-Experten: GGUF-Architekturwert als experts (B-a) (23.12.2026)
+
+- **feat(registry):** `experts` kommt jetzt aus dem GGUF-Header (`expert_used_count`, d. h. genutzte Experten je Token) statt aus der getesteten LM-Studio-Config. Der Header-Reader liefert `expert_used_count` als neues letztes Tupel-Element (Index 4 `expert_count` und 5 `general.architecture` bleiben stabil); `sync-from-gguf` schreibt ihn analog zu `max_experts` als `experts` und meldet Abweichungen in der GGUF-Drift-Prüfung. `field_owner`: `experts` ist jetzt `gguf`/Auto-Fix. Warum: Nutzerentscheidung B-a — der Architekturwert aus der GGUF-Datei ist die verlässliche Quelle, Live-Config-Werte driften.
+- **Semantik (unverändert, nur dokumentiert):** Derselbe Registry-Wert `experts` geht an LM Studio als geladene Expertenzahl (`num_experts`) und an llama.cpp als `expert_used_count`-Override. Diese Doppelverwendung bleibt bestehen.
+- **validate:** `config_experts_drift` ist nur noch Advisory (Registry gewinnt, JSON-Config wird ignoriert; Präzedenz `context_length`) und aus `_DRIFT_CHECKS` entfernt; `runtime_experts_missing`/`runtime_experts_exceed_max` bleiben blockierend. `config_sync_fields` synchronisiert `experts` nicht mehr aus LM-Studio-Configs (`experts_only` bleibt für CLI-Kompatibilität, liefert aber keine Felder); der ehemalige Live-Import geladener LM-Studio-Expertwerte greift dadurch nicht mehr.
+- Registry wurde in dieser Runde nicht verändert (kein Import-Sync ausgeführt); die Umstellung der Bestandswerte erfolgt in einem späteren, eigenen Schritt.
+
 ## LMS-Auflösung: 0-Byte-Platzhalter überspringen (23.12.2026)
 
 - **fix(ci):** `_lms_executables` schließt 0-Byte-`lms.exe`-Platzhalter aus (`st_size > 0`); `_lms_ls_json` fängt `OSError` (z. B. WinError 193) ab und liefert `(None, Meldung)`, sodass `_run_lms_ls` den nächsten Kandidaten versucht statt mit Exit 1 abzubrechen. Warum: Ein leerer Platzhalter an der App-CLI-Position ließ sich nicht ausführen und beendete `sync --import-lms-settings` hart. Kein PE-Check nötig, da der `OSError`-Fang auch umbenannte Textdateien abdeckt.
