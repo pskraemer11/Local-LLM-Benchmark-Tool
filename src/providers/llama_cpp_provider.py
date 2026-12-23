@@ -240,9 +240,7 @@ class LlamaCppProvider(HttpProvider):
             return None
         if self._benchmark_category:
             try:
-                return cast("CategoryRuntimeLoader", loader)(
-                    model_identifier, self._benchmark_category
-                )
+                return cast("CategoryRuntimeLoader", loader)(model_identifier, self._benchmark_category)
             except TypeError:
                 pass
         return cast("RuntimeLoader", loader)(model_identifier)

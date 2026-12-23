@@ -141,7 +141,7 @@ disable = ["all"]
 enable = ["R0902", "R0903", "R0913", "R0914", "R0801"]
 
 [tool.mypy]
-# Lenient settings: legacy research codebase with gradual typing.
+# Strict settings: legacy research codebase with gradual typing.
 python_version = "3.12"
 ignore_missing_imports = true
 strict = true

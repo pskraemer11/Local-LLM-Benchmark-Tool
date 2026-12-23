@@ -13,9 +13,13 @@ The repository uses versioned Git hooks through `core.hooksPath=.githooks`.
   every outgoing commit (including merge-resolution diffs), then runs the
   complete pytest suite. It subsequently runs `pre_review_checks.ps1` with
   `-SkipPytest` to avoid a duplicate suite run, plus `-NoArtifacts`,
-  `-NoTranscript` and `-SafeSummary`, and finally the blocking focused mypy
-  scope used by CI. Its review artifacts are temporary because the commit
-  already exists when pre-push runs.
+  `-NoTranscript` and `-SafeSummary`, and finally `python -m mypy .`
+  blocking. Current state: `python -m mypy .` blocking in CI (`ci.yml`,
+  `review.yml`) and pre-push/pre-review; `pyproject.toml` `strict = true`,
+  `exclude` includes `^scripts/` (dated one-off scripts, still checked by
+  Ruff); as of 23.12.2026: 0 errors in 61 checked files. Its review
+  artifacts are temporary because the commit already exists when pre-push
+  runs.
 
   `pre-push.local` is a local acceptance check, not a CI or shared-hook
   dependency: with `-SafeSummary` the gate reads the locally ignored

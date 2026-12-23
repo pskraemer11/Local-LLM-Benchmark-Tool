@@ -105,8 +105,9 @@ Benchmarklauf beginnen.
 Weitere, nicht blockierende Pflegepunkte sind die Qwen3.8-/Modellpflege, die
 vollstaendige Pruefung der Registry-Feldregeln, wiederholbare Exporttests fuer
 Modellfamilien, llama.cpp-Updatechecks und die Bereinigung des strengen mypy-
-Bestands. Details und Verifikationskriterien stehen in den jeweiligen
-Abschnitten weiter unten.
+Bestands (erledigt 23.12.2026: 0 Fehler im Vollbaum, `^scripts/` ausgeschlossen).
+Details und Verifikationskriterien stehen in den jeweiligen Abschnitten weiter
+unten.
 
 ### Registry-Synchronisierung vereinfachen
 
@@ -950,9 +951,11 @@ gezielt erneut validiert werden.
 - [ ] Die fachliche Qualitaet ueber mehrere geeignete Modelle und die
   Kategorien Coding, Math und Agentic mit festgelegten Sampling- und
   Reasoningprofilen auswerten; dafuer ist ein groesseres Sample erforderlich.
-- [ ] Den strengen mypy-Bestand systematisch bereinigen. Die zuletzt bekannte
-  Groesse lag bei 105 Meldungen; vor dem Abbau den aktuellen Scope neu
-  erfassen und die Fehler in fokussierten Gruppen beheben.
+- [x] Den strengen mypy-Bestand systematisch bereinigt (erledigt 23.12.2026:
+  `python -m mypy .` blockierend in CI (`ci.yml`, `review.yml`) und
+  pre-push/pre-review; 0 Fehler im Vollbaum, 61 gepruefte Dateien;
+  `pyproject.toml` `strict = true`, `exclude` enthaelt `^scripts/`
+  (datierte Einweg-Skripte, Ruff prueft sie weiter), Skripte ausgeschlossen).
 - [ ] Nach Abschluss die Ergebnisse, die Entscheidung zur Score-Neutralitaet
   und die Abgrenzung zum pausierten SampleSize-5-Lauf in `ergebnisse/`
   dokumentieren.
