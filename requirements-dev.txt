@@ -10,7 +10,7 @@ gguf                      # GGUF header parsing used by registry-tool tests
 antlr4-python3-runtime==4.11  # lm_eval Minerva-Math requires the 4.11 runtime
 
 # Coverage
-coverage>=7.0
+coverage>=7.18.0
 
 # Lint
 ruff>=0.4
