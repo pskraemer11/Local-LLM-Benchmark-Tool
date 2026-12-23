@@ -15,22 +15,16 @@ PRIVACY_GATE = REPO_ROOT / "src" / "privacy_gate.py"
 
 def _make_binary(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("", encoding="utf-8")
+    path.write_bytes(b"MZ" + b"\x00" * 62)
     return path
 
 
 def test_lms_executables_prefers_the_application_binary(tmp_path: Path, monkeypatch: object) -> None:
     """The daemon bundle on the PATH hangs; the application binary answers."""
     home = tmp_path / "home"
-    app_cli = _make_binary(
-        Path(os.environ.get("LOCALAPPDATA", ""))
-        / "Programs"
-        / "LM Studio"
-        / "resources"
-        / "app"
-        / ".webpack"
-        / "lms.exe"
-    )
+    localappdata = tmp_path / "localappdata"
+    monkeypatch.setenv("LOCALAPPDATA", str(localappdata))  # type: ignore[attr-defined]
+    app_cli = _make_binary(localappdata / "Programs" / "LM Studio" / "resources" / "app" / ".webpack" / "lms.exe")
     bin_cli = _make_binary(home / ".lmstudio" / "bin" / "lms.exe")
     daemon_cli = _make_binary(home / ".lmstudio" / "llmster" / "0.0.25-1" / ".bundle" / "lms.exe")
     staging_cli = _make_binary(home / ".lmstudio" / "llmster" / "bootstrap-staging" / "payload" / ".bundle" / "lms.exe")
@@ -54,6 +48,53 @@ def test_lms_executables_deduplicates_the_path_copy(tmp_path: Path, monkeypatch:
     resolved = rt._lms_executables()
 
     assert resolved.count(daemon_cli) == 1
+
+
+def test_lms_executables_skips_zero_byte_placeholder(tmp_path: Path, monkeypatch: object) -> None:
+    """A 0-byte lms.exe placeholder must not be treated as executable."""
+    home = tmp_path / "home"
+    localappdata = tmp_path / "localappdata"
+    localappdata.mkdir(parents=True)
+    empty_cli = home / ".lmstudio" / "bin" / "lms.exe"
+    empty_cli.parent.mkdir(parents=True, exist_ok=True)
+    empty_cli.write_bytes(b"")
+    good_cli = _make_binary(home / ".lmstudio" / "llmster" / "0.0.25-1" / ".bundle" / "lms.exe")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))  # type: ignore[arg-type]
+    monkeypatch.setattr(rt.shutil, "which", lambda name: None)  # type: ignore[arg-type]
+    monkeypatch.setenv("LOCALAPPDATA", str(localappdata))  # type: ignore[attr-defined]
+
+    resolved = rt._lms_executables()
+
+    assert empty_cli not in resolved
+    assert good_cli in resolved
+
+
+def test_lms_ls_json_zero_byte_binary_returns_error_instead_of_raising(tmp_path: Path) -> None:
+    """Executing a 0-byte placeholder raises OSError on Windows (WinError 193)."""
+    binary = tmp_path / "lms.exe"
+    binary.write_bytes(b"")
+
+    rows, error = rt._lms_ls_json(binary, timeout=5)
+
+    assert rows is None
+    assert error
+    assert binary.name in error
+
+
+def test_run_lms_ls_falls_through_to_next_candidate(monkeypatch: object) -> None:
+    rows = [{"key": "publisher/model"}]
+    bad = Path("bad-lms.exe")
+    good = Path("good-lms.exe")
+
+    def fake_ls_json(binary: Path, timeout: int) -> tuple[list[dict[str, str]] | None, str]:
+        if binary == bad:
+            return None, "defekt"
+        return rows, ""
+
+    monkeypatch.setattr(rt, "_lms_executables", lambda: [bad, good])  # type: ignore[arg-type]
+    monkeypatch.setattr(rt, "_lms_ls_json", fake_ls_json)  # type: ignore[arg-type]
+
+    assert rt._run_lms_ls() == rows
 
 
 def test_pre_push_without_ref_updates_does_not_block(tmp_path: Path) -> None:

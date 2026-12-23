@@ -126,8 +126,11 @@ def test_header_missing_template_is_unknown_and_metadata_order_is_irrelevant(tmp
         "qwen3moe.context_length": 8192,
         "tokenizer.chat_template": "chat",
         "qwen3moe.expert_count": 64,
+        "qwen3moe.expert_used_count": 8,
     })
     assert rt._read_gguf_header_details(str(path))[4] == 64
+    assert rt._read_gguf_header_details(str(path))[6] == 8
+    assert rt._read_gguf_arch(str(path))[5] == 8
     write_complete_gguf(path, architecture="qwen3moe")
     assert rt._read_gguf_header_details(str(path))[2] is None
 

@@ -63,4 +63,6 @@ def test_parameter_bindings_are_the_sync_and_llama_contract() -> None:
     assert parameter_binding("context_length").llama_cpp_flag == "--ctx-size"
     assert parameter_binding("k_cache").llama_cpp_flag == "--cache-type-k"
     assert config_sync_fields(context_only=True) == (("context_length", "context_length"),)
-    assert config_sync_fields(experts_only=True) == (("experts", "num_experts"),)
+    # B-a: experts is GGUF-owned and never synced from LM Studio configs.
+    assert config_sync_fields(experts_only=True) == ()
+    assert ("experts", "num_experts") not in config_sync_fields()

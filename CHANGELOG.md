@@ -6,6 +6,31 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Dependabot-Cool-down von 7 Tagen (23.12.2026)
+
+- **fix(ci):** `.github/dependabot.yml` erhält für `pip` und `github-actions` jeweils `cooldown: default-days: 7`. Warum: zizmor (v1.33.1, CI-Lauf 51343591634, PR #9) meldete zweimal `dependabot-cooldown`, weil der implizite Standard unter 7 Tagen liegt; die Schwelle wird nicht abgesenkt.
+
+## pytest-Konventionen und Drift-Skip nachgezogen (23.12.2026)
+
+- **fix(test):** `pytest/conftest.py` spiegelt jetzt den `tmp_path`-Override aus `tests/conftest.py` (eigener Ordner ohne `mode` unter `pytest/artifacts/`, Aufräumen per `shutil.rmtree(ignore_errors=True)`); `pytest/README.md` nennt keinen `--basetemp`-Lauf mehr; `test_template_drift` behandelt eine fehlende `data/model_registry.yaml` als leere Registry (Skip statt `FileNotFoundError` auf frischem Clone) und cached die GGUF-Template-Auflösung per `lru_cache`; der Dependabot-Kommentar verweist auf `requirements-dev.txt`. Warum: Review-Auflagen zu den pytest-Quellen — Sandbox-sichere Temp-Ordner ohne `--basetemp`, ehrlicher Skip ohne lokale Registry, keine Wiederholung der GGUF-Auflösung je parametrisiertem Fall.
+
+## MoE-Experten: GGUF-Architekturwert als experts (B-a) (23.12.2026)
+
+- **feat(registry):** `experts` kommt jetzt aus dem GGUF-Header (`expert_used_count`, d. h. genutzte Experten je Token) statt aus der getesteten LM-Studio-Config. Der Header-Reader liefert `expert_used_count` als neues letztes Tupel-Element (Index 4 `expert_count` und 5 `general.architecture` bleiben stabil); `sync-from-gguf` schreibt ihn analog zu `max_experts` als `experts` und meldet Abweichungen in der GGUF-Drift-Prüfung. `field_owner`: `experts` ist jetzt `gguf`/Auto-Fix. Warum: Nutzerentscheidung B-a — der Architekturwert aus der GGUF-Datei ist die verlässliche Quelle, Live-Config-Werte driften.
+- **Semantik (unverändert, nur dokumentiert):** Derselbe Registry-Wert `experts` geht an LM Studio als geladene Expertenzahl (`num_experts`) und an llama.cpp als `expert_used_count`-Override. Diese Doppelverwendung bleibt bestehen.
+- **validate:** `config_experts_drift` ist nur noch Advisory (Registry gewinnt, JSON-Config wird ignoriert; Präzedenz `context_length`) und aus `_DRIFT_CHECKS` entfernt; `runtime_experts_missing`/`runtime_experts_exceed_max` bleiben blockierend. `config_sync_fields` synchronisiert `experts` nicht mehr aus LM-Studio-Configs (`experts_only` bleibt für CLI-Kompatibilität, liefert aber keine Felder); der ehemalige Live-Import geladener LM-Studio-Expertwerte greift dadurch nicht mehr.
+- Registry wurde in dieser Runde nicht verändert (kein Import-Sync ausgeführt); die Umstellung der Bestandswerte erfolgt in einem späteren, eigenen Schritt.
+
+## LMS-Test isoliert auf Temp-Ordner (23.12.2026)
+
+- **fix(test):** `test_lms_executables_prefers_the_application_binary` zeigt `LOCALAPPDATA` jetzt per `monkeypatch.setenv` auf einen
+  `tmp_path`-Unterordner und legt die App-`lms.exe` dort an statt unter der echten Umgebung.
+  Warum: Der Test überschrieb sonst die echte LM-Studio-Datei in `%LOCALAPPDATA%`; die Aussage „App-Binary wird bevorzugt“ bleibt unter dem Temp-Pfad unverändert gültig.
+
+## LMS-Auflösung: 0-Byte-Platzhalter überspringen (23.12.2026)
+
+- **fix(ci):** `_lms_executables` schließt 0-Byte-`lms.exe`-Platzhalter aus (`st_size > 0`); `_lms_ls_json` fängt `OSError` (z. B. WinError 193) ab und liefert `(None, Meldung)`, sodass `_run_lms_ls` den nächsten Kandidaten versucht statt mit Exit 1 abzubrechen. Warum: Ein leerer Platzhalter an der App-CLI-Position ließ sich nicht ausführen und beendete `sync --import-lms-settings` hart. Kein PE-Check nötig, da der `OSError`-Fang auch umbenannte Textdateien abdeckt.
+
 ## Trio-Vereinheitlichung: Freigabe geöffnet, Template-Originale zurück (23.12.2026)
 
 - **revert(ci):** Die Ersatzwege aus PR #6 (actionlint-Binärdatei, zizmor per pip, gestrichenes Dependency Review) sind zurückgenommen; `actionlint.yml`, `zizmor.yml` und `dependency-review.yml` entsprechen wieder wortgleich dem Template. Ursache der Startfehler war die repo-eigene Aktions-Freigabe-Liste (`allowed_actions: selected`, nur checkout/setup-python gelistet) — die drei Aktionen standen nicht darauf. Die Freigabe wird auf „alle Aktionen erlaubt“ geöffnet, wie in Template und allen Nachbar-Repos, wo dieselben Dateien seit jeher laufen; damit entfällt auch die Listenpflege bei Aktions-Aktualisierungen.
