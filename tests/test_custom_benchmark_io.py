@@ -7,12 +7,14 @@ Targets:
 Stufe 4.8 (_stream_chat_completion) is deferred to a later iteration
 since it requires a more elaborate mock for HTTP streaming.
 """
+
 from __future__ import annotations
 
 import json
 import os
 import subprocess
 import sys
+from typing import Any
 from unittest.mock import MagicMock
 
 
@@ -31,6 +33,7 @@ from sandbox_worker import SANDBOX_ALLOWED_MODULES, SANDBOX_BLOCKED_MODULES, SAN
 # ─────────────────────────────────────────────────────────────────────
 # _extract_reasoning_delta
 # ─────────────────────────────────────────────────────────────────────
+
 
 class TestExtractReasoningDelta:
     """Reasoning-Content aus Stream-Deltas extrahieren.
@@ -61,6 +64,7 @@ class TestExtractReasoningDelta:
 # ─────────────────────────────────────────────────────────────────────
 # _build_sandbox_script
 # ─────────────────────────────────────────────────────────────────────
+
 
 class TestBuildSandboxScript:
     """Build the JSON request consumed by the worker process."""
@@ -139,6 +143,7 @@ class TestSandboxEnvironment:
 # exec_sandboxed
 # ─────────────────────────────────────────────────────────────────────
 
+
 class TestExecSandboxed:
     """Execute Python code in a sandbox subprocess."""
 
@@ -169,8 +174,7 @@ class TestExecSandboxed:
         return job
 
     def test_successful_execution(self, mocker, tmp_path):
-        success_json = json.dumps({"ok": True, "error": None, "state": None,
-                                   "passed": 0, "total": 0, "details": []})
+        success_json = json.dumps({"ok": True, "error": None, "state": None, "passed": 0, "total": 0, "details": []})
         self._patch_job(mocker)
         mocker.patch.object(
             cb._subprocess,
@@ -182,8 +186,16 @@ class TestExecSandboxed:
         assert err is None
 
     def test_failed_execution_returns_error(self, mocker, tmp_path):
-        error_json = json.dumps({"ok": False, "error": "NameError: name 'x' is not defined",
-                                 "state": None, "passed": 0, "total": 0, "details": []})
+        error_json = json.dumps(
+            {
+                "ok": False,
+                "error": "NameError: name 'x' is not defined",
+                "state": None,
+                "passed": 0,
+                "total": 0,
+                "details": [],
+            }
+        )
         self._patch_job(mocker)
         mocker.patch.object(
             cb._subprocess,
@@ -217,8 +229,7 @@ class TestExecSandboxed:
         assert "Timeout" in err
 
     def test_custom_timeout_passed_through(self, mocker, tmp_path):
-        success_json = json.dumps({"ok": True, "error": None, "state": None,
-                                   "passed": 0, "total": 0, "details": []})
+        success_json = json.dumps({"ok": True, "error": None, "state": None, "passed": 0, "total": 0, "details": []})
         self._patch_job(mocker)
         mock_run = mocker.patch.object(
             cb._subprocess,
@@ -229,8 +240,7 @@ class TestExecSandboxed:
         assert mock_run.call_args.kwargs["cwd"]
 
     def test_executable_passed_to_subprocess_run(self, mocker, tmp_path):
-        success_json = json.dumps({"ok": True, "error": None, "state": None,
-                                   "passed": 0, "total": 0, "details": []})
+        success_json = json.dumps({"ok": True, "error": None, "state": None, "passed": 0, "total": 0, "details": []})
         self._patch_job(mocker)
         mock_run = mocker.patch.object(
             cb._subprocess,
@@ -242,6 +252,134 @@ class TestExecSandboxed:
         first_arg = call_args.args[0]
         assert first_arg[0] == sys.executable
         assert first_arg[1:4] == ["-I", "-B", "-X"]
+
+
+class TestSandboxModeSwitch:
+    """Geruest an/aus auf demselben Worker (Design A3, Nutzer 23.12.).
+
+    Default keeps today's Job Object and allowlist environment. The off
+    mode needs BOTH the mode flag and the acknowledgment token, drops only
+    the Windows Job Object limits, and inherits the environment minus the
+    secret-marker variables while forcing today's PYTHON*/temp values.
+    """
+
+    _SUCCESS_JSON = json.dumps({"ok": True, "error": None, "state": None, "passed": 0, "total": 0, "details": []})
+
+    @staticmethod
+    def _popen_capture(captured: dict, stdout_text: str) -> Any:
+        def factory(*args: Any, **kwargs: Any) -> Any:
+            class FakePopen:
+                _handle = 1
+                _thread = 1
+
+                def communicate(self, input=None, timeout=None) -> tuple[bytes, bytes]:
+                    captured["timeout"] = timeout
+                    return stdout_text.encode("utf-8"), b""
+
+                def kill(self) -> None:
+                    return None
+
+            captured["args"] = args
+            captured["kwargs"] = kwargs
+            return FakePopen()
+
+        return factory
+
+    @staticmethod
+    def _disable_mode(monkeypatch) -> None:
+        monkeypatch.setenv("BENCHMARK_SANDBOX_MODE", "off")
+        monkeypatch.setenv("BENCHMARK_SANDBOX_ACK", "unprotected-execution")
+
+    def test_default_mode_keeps_windows_job_object(self, mocker, monkeypatch):
+        monkeypatch.delenv("BENCHMARK_SANDBOX_MODE", raising=False)
+        monkeypatch.delenv("BENCHMARK_SANDBOX_ACK", raising=False)
+        job = mocker.patch.object(cb, "WindowsJobObject")
+        captured: dict = {}
+        mocker.patch.object(
+            cb._subprocess,
+            "Popen",
+            side_effect=self._popen_capture(captured, f"__SANDBOX__{self._SUCCESS_JSON}"),
+        )
+        ok, _err = exec_sandboxed("x = 1")
+        assert ok is True
+        if os.name == "nt":
+            job.assert_called_once_with(cb.SANDBOX_MEMORY_LIMIT_BYTES)
+
+    def test_mode_flag_alone_does_not_disable_the_job_object(self, mocker, monkeypatch):
+        monkeypatch.setenv("BENCHMARK_SANDBOX_MODE", "off")
+        monkeypatch.delenv("BENCHMARK_SANDBOX_ACK", raising=False)
+        monkeypatch.setenv("BENCHMARK_API_TOKEN", "secret-value")
+        monkeypatch.setenv("BENCHMARK_NORMAL_VALUE", "plain-value")
+        job = mocker.patch.object(cb, "WindowsJobObject")
+        captured: dict = {}
+        mocker.patch.object(
+            cb._subprocess,
+            "Popen",
+            side_effect=self._popen_capture(captured, f"__SANDBOX__{self._SUCCESS_JSON}"),
+        )
+        exec_sandboxed("x = 1")
+        if os.name == "nt":
+            job.assert_called_once()
+        # Without the acknowledgment the allowlist environment stays in force:
+        # secrets and non-allowlisted values are both dropped.
+        assert "BENCHMARK_API_TOKEN" not in captured["kwargs"]["env"]
+        assert "BENCHMARK_NORMAL_VALUE" not in captured["kwargs"]["env"]
+
+    def test_ack_alone_does_not_disable_the_job_object(self, mocker, monkeypatch):
+        monkeypatch.delenv("BENCHMARK_SANDBOX_MODE", raising=False)
+        monkeypatch.setenv("BENCHMARK_SANDBOX_ACK", "unprotected-execution")
+        job = mocker.patch.object(cb, "WindowsJobObject")
+        mocker.patch.object(
+            cb._subprocess,
+            "Popen",
+            side_effect=self._popen_capture({}, f"__SANDBOX__{self._SUCCESS_JSON}"),
+        )
+        exec_sandboxed("x = 1")
+        if os.name == "nt":
+            job.assert_called_once()
+
+    def test_off_mode_runs_worker_without_job_object(self, mocker, monkeypatch):
+        self._disable_mode(monkeypatch)
+        job = mocker.patch.object(cb, "WindowsJobObject")
+        captured: dict = {}
+        mocker.patch.object(
+            cb._subprocess,
+            "Popen",
+            side_effect=self._popen_capture(captured, f"__SANDBOX__{self._SUCCESS_JSON}"),
+        )
+        ok, err = exec_sandboxed("x = 1")
+        assert ok is True
+        assert err is None
+        job.assert_not_called()
+        kwargs = captured["kwargs"]
+        # Same worker process and temp cwd, no suspend flag for a Job Object
+        # dance, and the 30 s default timeout keeps applying.
+        assert captured["args"][0][0] == sys.executable
+        assert kwargs["cwd"]
+        assert kwargs["creationflags"] & 0x00000004 == 0
+        assert captured["timeout"] == cb.TIMEOUT_EXEC
+
+    def test_off_mode_env_inherits_normal_values_and_strips_secrets(self, mocker, monkeypatch):
+        self._disable_mode(monkeypatch)
+        monkeypatch.setenv("BENCHMARK_API_TOKEN", "secret-value")
+        monkeypatch.setenv("BENCHMARK_NORMAL_VALUE", "plain-value")
+        monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+        mocker.patch.object(cb, "WindowsJobObject")
+        captured: dict = {}
+        mocker.patch.object(
+            cb._subprocess,
+            "Popen",
+            side_effect=self._popen_capture(captured, f"__SANDBOX__{self._SUCCESS_JSON}"),
+        )
+        exec_sandboxed("x = 1")
+        env = captured["kwargs"]["env"]
+        assert env["BENCHMARK_NORMAL_VALUE"] == "plain-value"
+        assert "BENCHMARK_API_TOKEN" not in env
+        # Forced values win over the inherited environment, like in sandbox mode.
+        assert env["PYTHONIOENCODING"] == "utf-8"
+        assert env["PYTHONNOUSERSITE"] == "1"
+        assert env["TEMP"] == captured["kwargs"]["cwd"]
+        assert env["MPLBACKEND"] == "Agg"
 
 
 class TestCodeOutputContractPrompts:

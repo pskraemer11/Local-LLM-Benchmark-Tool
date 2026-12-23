@@ -6,6 +6,11 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Sandbox-Aus-Modus und Request-Seed (23.12.2026)
+
+- **feat(benchmark):** `_run_sandbox` kennt einen Aus-Modus (Design A3, Nutzer 23.12.: Gerüst an/aus auf demselben Worker): `BENCHMARK_SANDBOX_MODE=off` zusammen mit dem Acknowledgment `BENCHMARK_SANDBOX_ACK=unprotected-execution` lässt denselben Workerprozess mit JSON-Protokoll, 30-s-Timeout und Temp-cwd laufen, aber ohne Windows Job Object und mit ererbter Umgebung. Warum doppelte Freigabe: Ein einzelnes vererbtes oder falsch gesetztes Variable darf die Prozess-/Memory-Limits nicht still abschalten. Secret-Marker-Variablen bleiben wie heute gestrippt, die erzwungenen PYTHON*-/Temp-Werte gelten in beiden Modi; `generation_limits.py` und der DS1000-Harness (`ds1000_official`) werden nicht geschaltet. Aktivierung wird einmal pro Prozess protokolliert.
+- **feat(benchmark):** `GenerationConfig` erhält `seed: int | None = None`; `generate_answer` sendet `body["seed"]` nur bei gesetztem, nicht-boolschem Integer - Default bleibt byte-identisch zum heutigen Body (auch im Non-Streaming-Fallback). `run_task` reicht `model_config["seed"]` durch, ohne Sampling-Defaults zu ändern; `ModelConfig` deklariert das optionale Feld.
+
 ## Dependabot-Cool-down von 7 Tagen (23.12.2026)
 
 - **fix(ci):** `.github/dependabot.yml` erhält für `pip` und `github-actions` jeweils `cooldown: default-days: 7`. Warum: zizmor (v1.33.1, CI-Lauf 51343591634, PR #9) meldete zweimal `dependabot-cooldown`, weil der implizite Standard unter 7 Tagen liegt; die Schwelle wird nicht abgesenkt.
