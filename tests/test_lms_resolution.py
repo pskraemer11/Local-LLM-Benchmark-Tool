@@ -15,7 +15,8 @@ PRIVACY_GATE = REPO_ROOT / "src" / "privacy_gate.py"
 
 def _make_binary(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"MZ" + b"\x00" * 62)
+    # Plausible real binary: MZ header and >= 1 MB (see _is_plausible_lms_binary).
+    path.write_bytes(b"MZ" + b"\x00" * (1_000_000 - 2))
     return path
 
 
@@ -66,6 +67,28 @@ def test_lms_executables_skips_zero_byte_placeholder(tmp_path: Path, monkeypatch
     resolved = rt._lms_executables()
 
     assert empty_cli not in resolved
+    assert good_cli in resolved
+
+
+def test_lms_executables_skips_64_byte_mz_stub(tmp_path: Path, monkeypatch: object) -> None:
+    """Regression 24.12.2026: the 64-byte .webpack stub must never be executed.
+
+    Executing it makes Windows show a modal 16-bit dialog that blocked
+    the pre-review gate for ~22 minutes with zero CPU progress.
+    """
+    home = tmp_path / "home"
+    localappdata = tmp_path / "localappdata"
+    stub_cli = localappdata / "Programs" / "LM Studio" / "resources" / "app" / ".webpack" / "lms.exe"
+    stub_cli.parent.mkdir(parents=True, exist_ok=True)
+    stub_cli.write_bytes(b"MZ" + b"\x00" * 62)
+    good_cli = _make_binary(home / ".lmstudio" / "llmster" / "0.0.25-1" / ".bundle" / "lms.exe")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))  # type: ignore[arg-type]
+    monkeypatch.setattr(rt.shutil, "which", lambda name: None)  # type: ignore[attr-defined]
+    monkeypatch.setenv("LOCALAPPDATA", str(localappdata))  # type: ignore[attr-defined]
+
+    resolved = rt._lms_executables()
+
+    assert stub_cli not in resolved
     assert good_cli in resolved
 
 

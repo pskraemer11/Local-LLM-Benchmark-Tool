@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## lms.exe-Attrappe wird nicht mehr ausgefuehrt (24.12.2026)
+
+- **fix(registry):** `_lms_executables()` filtert Kandidaten jetzt auf plausible Binaries (MZ-Kopf und >= 1 MB). Die 64-Byte-`.webpack`-Attrappe im LM-Studio-App-Pfad passierte den alten `>0`-Filter als erster Kandidat; ihr Start zeigt einen modalen Windows-Dialog ("nicht unterstuetzte 16-Bit-Anwendung") und blockierte den lokalen Pre-Review-Gate-Lauf ~22 Minuten bei 0 CPU (Subprocess-Timeout wirkungslos). Regressionstest mit der 64-Byte-MZ-Attrappe; Live-Kandidaten danach nur noch das echte Bundle (120 MB). Gate-Artefakte aus dem Live-Lauf vom 24.12. mit aktualisiert (1811 bestanden, 9 uebersprungen; `validate --repro` 0 Probleme, 0 Hub-Abweichungen).
+
 ## Doku-Gleichstand vor Versand (24.12.2026)
 
 - **docs:** README-Installationszeile pinnt `evalplus==0.3.1` wie CI; PLANUNG.md markiert den ARC-Punkt als erledigt (Live-Beleg 5/5); MEMORIES.md erhaelt den P1-Abschlussblock (24.12.) inkl. Quarantaene-Korrektur (Anwendung durch Nutzer am 23.12. bestaetigt, superseded zur Alt-Aussage); neue ADR `docs/adr/0001-preserve-mixed-kv-pairs.md` fuer die KV-Politik-Entscheidung; REVIEW-GATE-Testzahl (1806 gesammelt) und Projektstatus mit Update-Block vom 24.12. aktualisiert (Altstaende bleiben als Historie stehen); die Checks-Tabelle in REVIEW-GATE.md ist mit dem Markdown-Tabellen-Formatter (Skill `markdown-table-formatting`) ausgerichtet und `--check`-gruen. Nicht vorhandene Root-Dokumente bleiben bewusst abwesend: CONTRIBUTING.md, METHODOLOGY(.md/_de.md), README_de.md, SECURITY.md (Sicherheitsvertrag steht in AGENTS.md + .githooks/README.md).
