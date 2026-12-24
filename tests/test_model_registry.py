@@ -346,3 +346,18 @@ def test_provider_override_cannot_replace_validated_companion(tmp_path: Path, ov
     }}
     with pytest.raises(ValueError, match="override conflicts"):
         ModelRegistry(lambda: registry).provider_runtime("vendor/model@q6_k", "llama_cpp")
+
+def test_tabbyapi_runtime_marks_unmappable_mixed_pair(tmp_path: Path) -> None:
+    registry = {
+        "mixed/model@q4_k_m": {"context_length": 32768, "k_cache": "q8_0", "v_cache": "q5_1"},
+        "plain/model@q4_k_m": {"context_length": 32768, "k_cache": "q4_0", "v_cache": "q4_0"},
+    }
+    model_registry = ModelRegistry(lambda: registry, template_root=tmp_path)
+
+    mixed = model_registry.provider_runtime("mixed/model@q4_k_m", "tabbyapi")
+    assert "cache_mode" not in mixed
+    assert mixed["_kv_cache_unmappable"] == ("q8_0", "q5_1")
+
+    plain = model_registry.provider_runtime("plain/model@q4_k_m", "tabbyapi")
+    assert plain["cache_mode"] == "4,4"
+    assert "_kv_cache_unmappable" not in plain
