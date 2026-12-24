@@ -63,6 +63,10 @@ class TestDeadRequestFields:
         assert payload["max_tokens"] == 4096
         assert payload["stop"] == ["\n\n"]
 
+    def test_seed_is_carried_into_payload(self) -> None:
+        payload = _payload(temperature=0.6)
+        assert payload["seed"] == 42
+
     def test_dead_fields_are_declared(self) -> None:
         assert DEAD_REQUEST_FIELDS == frozenset({"do_sample", "max_gen_toks"})
 

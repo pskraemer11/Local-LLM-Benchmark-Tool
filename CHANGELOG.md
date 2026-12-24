@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## EvalPlus-Seed erreicht den Generierungs-Request (24.12.2026)
+
+- **fix(benchmark):** Vorher steuerte `seed` in `run_evalplus` nur die `rng.sample`-Auswahl; unvalidiert und ohne Wirkung auf die Generierung. Jetzt wird der Seed einmal am Anfang per `_validate_request_seed` validiert (`True`/`"42"` -> ValueError vor der Dataset-Ladung) und der validierte Wert fuer Auswahl und Generierung genutzt. Neuer Repo-Wrapper `_seeded_openai_chat_decoder_class` (Subclass von evalplus' `OpenAIChatDecoder`, lazy import wie die uebrigen evalplus-Importe) reicht `seed=` an `make_auto_request` durch; bei `None` bleibt der Request unveraendert, gleiches Seed je Request wie im Custom-Pfad (kein seed+Index). Kein Patch in site-packages, kein evalplus-Upgrade, `.jsonl`-Format (`task_id`/`solution`) unveraendert. Tests: `TestEvalPlusSeed` (seed=42 im Fake-Request, None ohne seed-Kwarg, True/`"42"` ValueError) plus Payload-Assertion `seed=42` in `pytest/test_lmeval_backend.py` (Payload-Test existierte, die Assertion fehlte). Keine Live-Laeufe.
+
 ## Registry-Doku: --write-experts als wirkungslos dokumentiert (24.12.2026)
 
 - **docs(registry):** README und Architecture-Doku auf den Ist-Stand aus 7c14376a gebracht: `experts` kommt via `sync-from-gguf` aus dem GGUF-Header (`expert_used_count`), nicht aus LM-Studio-Configs; `--write-experts` ist eine wirkungslose No-op (ehrliche Meldung, kein Schreibmodus, kein Import) und `compare` schlägt `experts` nicht mehr aus Configs vor. Test `test_validate_ci_marks_skipped_categories_instead_of_zero` pinnt jetzt die vollständige Liste der 9 übersprungenen `--ci`-Kategorien inklusive Zählung, sodass Umbenennung oder Ergänzung fehlschlägt. Nur Doku und Test, keine Codeänderung, keine Läufe.

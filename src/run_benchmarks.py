@@ -1364,6 +1364,56 @@ class _WindowsSignalShim:
         return 0
 
 
+def _seeded_openai_chat_decoder_class() -> type[Any]:
+    """Return an OpenAIChatDecoder subclass that forwards a seed per request.
+
+    evalplus 0.3.1 exposes no seed parameter on make_model or its decoders,
+    but make_auto_request(**kwargs) forwards extra kwargs to the
+    chat-completions client, so seed= reaches the request body. The class is
+    built lazily (like the other evalplus imports in run_evalplus) so this
+    module stays importable without evalplus installed. codegen mirrors the
+    0.3.1 OpenAIChatDecoder body plus the conditional seed kwarg; with seed
+    None the request is unchanged.
+    """
+    from evalplus.gen.util import openai_request
+    from evalplus.provider.openai import OpenAIChatDecoder
+
+    class _SeededOpenAIChatDecoder(OpenAIChatDecoder):  # type: ignore[misc]
+        def __init__(
+            self,
+            name: str,
+            base_url: str | None = None,
+            seed: int | None = None,
+            **kwargs: Any,
+        ) -> None:
+            super().__init__(name, base_url=base_url, **kwargs)
+            self.seed = _validate_request_seed(seed)
+
+        def codegen(self, prompt: str, do_sample: bool = True, num_samples: int = 200) -> list[str]:
+            if do_sample:
+                assert self.temperature > 0, "Temperature must be positive for sampling"
+            batch_size = min(self.batch_size, num_samples)
+            message = self.instruction_prefix + f"\n```python\n{prompt.strip()}\n```"
+            extra_kwargs: dict[str, Any] = {}
+            if self.seed is not None:
+                extra_kwargs["seed"] = self.seed
+            ret = openai_request.make_auto_request(
+                self.client,
+                message=message,
+                model=self.name,
+                max_tokens=self.max_new_tokens,
+                temperature=self.temperature,
+                n=batch_size,
+                **extra_kwargs,
+            )
+            outputs: list[str] = []
+            for item in ret.choices:
+                outputs.append(item.message.content)
+            return outputs
+
+    return _SeededOpenAIChatDecoder
+
+
 def run_evalplus(
     model_info: AvailableModelInfo,
     bench: BenchmarkDef,
@@ -1374,6 +1424,7 @@ def run_evalplus(
     provider_context: ProviderContext | None = None,
     selected_task_ids: list[str] | None = None,
 ) -> PipelineResult | None:
+    validated_seed = _validate_request_seed(seed)
     # Some models (e.g. DeepSeek Coder) generate regex patterns like "\d+"
     # instead of r"\d+", causing SyntaxWarning spam from Python 3.12+.
     warnings.filterwarnings("ignore", category=SyntaxWarning)
@@ -1405,7 +1456,7 @@ def run_evalplus(
     dataset_fn = get_human_eval_plus if dataset == "humaneval" else get_mbpp_plus
     all_tasks = dataset_fn()
     task_ids = sorted(all_tasks.keys(), key=lambda k: int(k.split("/")[1]))
-    rng = random.Random(seed) if seed is not None else random
+    rng = random.Random(validated_seed) if validated_seed is not None else random
     n_select = min(sample_size, len(task_ids))
     if selected_task_ids is None:
         selected = rng.sample(task_ids, n_select)
@@ -1418,12 +1469,10 @@ def run_evalplus(
         selected = selected_task_ids
     filtered_tasks = {task_id: all_tasks[task_id] for task_id in selected}
 
-    print(f"  [codegen] {dataset}: {len(filtered_tasks)}/{len(all_tasks)} tasks (seed={seed})")
+    print(f"  [codegen] {dataset}: {len(filtered_tasks)}/{len(all_tasks)} tasks (seed={validated_seed})")
     t0 = time.time()
 
     # ── Codegen via evalplus Python API ──────────────────────
-    from evalplus.provider import make_model
-
     # Sentinel name required by evalplus; the actual model ID is sent
     # via the OpenAI-compatible request (Code-Review 2026-07-18 §5.3).
     # Temperatur kommt seit 2026-08-05 aus der LMS-JSON-Config (einzige
@@ -1439,14 +1488,16 @@ def run_evalplus(
         # conventional environment variables at construction time.
         os.environ["OPENAI_API_KEY"] = token
         os.environ["LLM_API_KEY"] = token
-    model_obj = make_model(
-        model=EVALPLUS_SENTINEL_MODEL,
-        backend="openai",
-        dataset=dataset,
+    # evalplus 0.3.1: make_model() has no seed parameter, so instantiate the
+    # repo subclass directly with the same arguments make_model passes to
+    # the openai backend. seed=None leaves the generation request unchanged.
+    model_obj = _seeded_openai_chat_decoder_class()(
+        name=EVALPLUS_SENTINEL_MODEL,
         base_url=context.base_url,
         temperature=gen_temp,
         instruction_prefix="Please provide a self-contained Python script that solves the following problem in a markdown code block:",
         response_prefix="Below is a Python script with a self-contained function that solves the problem and passes corresponding tests:",
+        seed=validated_seed,
     )
     # evalplus 0.3.1: make_model() forwards max_new_tokens NOT (openai
     # backend -> OpenAIChatDecoder with default 768). Set it on the decoder
