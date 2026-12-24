@@ -6,13 +6,18 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Test-Isolation gegen Generation-Limits-Env; t_out-Klarstellung (24.12.2026)
+
+- **test:** `tests/conftest.py` löscht `BENCHMARK_GENERATION_LIMITS` in der autouse-Isolation (Review-Befund zu 26e00c72: mit gesetzter Variable in der Prozessumgebung fielen 6 vorbestehende Repetition-Tests). Tests, die den Schalter prüfen, setzen ihn selbst per monkeypatch; verifiziert auch mit `off` in der Prozessumgebung.
+- **docs(benchmark):** Klarstellung zum Env-Schalter: Die Non-Stream-Prüfung `t_out > max_tokens` in `generate_answer` bleibt auch bei `off` aktiv (Output-Cap-Semantik: Server meldet mehr Tokens als angefordert, `output_budget_exceeded` in beiden Armen) — sie ist kein Repetition-/Usage-Guard. Im Streaming-Default ist sie hinter den Early-Returns unerreichbar; die gepaarte Messung läuft im Streaming-Modus.
+
 ## evalplus in CI gepinnt (24.12.2026)
 
 - **ci:** `evalplus==0.3.1` in ci.yml und review.yml (Windows+Linux) gepinnt. Der `_SeededOpenAIChatDecoder` aus f3994222 spiegelt den codegen-Body von evalplus 0.3.1; ein unangepinntes Update könnte die Subclass still divergieren lassen. Hebt das "evalplus bleibt ungepinnt" aus dem 62bc6eaa-Eintrag auf.
 
 ## Generation-Limits per Env-Schalter abschaltbar (24.12.2026)
 
-- **feat(benchmark):** Neuer fail-closed-Schalter `BENCHMARK_GENERATION_LIMITS` in `custom_benchmark.py`: nur der exakte Wert `off` deaktiviert Repetition-Guard (`feed`/`finish`) und Usage-Verstoßprüfung (Streaming und Non-Stream-Fallback); ungesetzt, leer oder jeder andere Wert lässt die Limits an. Zentraler Helfer `_generation_limits_disabled()` statt dupliziertem Env-Lookup. Zweck ist die gepaarte Messung an/aus auf denselben Worker-Aufgaben; Default bleibt an. Der `at_limit`-Abbruch (max_tokens-Semantik) bleibt in beiden Armen aktiv; `generation_limits.py` und die Provider-Basis (`providers/base.py`) sind unverändert. Tests: fail-closed-Parametrisierung (unset/`""`/`on`/Müll/`OFF` -> weiter `repetition_loop`), Loop-Stream mit `off` endet mit normalem Content, `at_limit` stoppt auch mit `off`, Non-Stream-Usage-Verstoß mit `off` deaktiviert. Keine Benchmark-Läufe.
+- **feat(benchmark):** Neuer fail-closed-Schalter `BENCHMARK_GENERATION_LIMITS` in `custom_benchmark.py`: nur der exakte Wert `off` deaktiviert Repetition-Guard (`feed`/`finish`) und Usage-Verstoßprüfung (Streaming und Non-Stream-Fallback); ungesetzt, leer oder jeder andere Wert lässt die Limits an. Zentraler Helfer `_generation_limits_disabled()` statt dupliziertem Env-Lookup. Zweck ist die gepaarte Messung an/aus auf denselben Worker-Aufgaben; Default bleibt an. Der `at_limit`-Abbruch (max_tokens-Semantik) bleibt in beiden Armen aktiv; ebenso die Non-Stream-Prüfung `t_out > max_tokens` in `generate_answer` (Output-Cap-Semantik, kein Guard; Klarstellung s. Eintrag oben); `generation_limits.py` und die Provider-Basis (`providers/base.py`) sind unverändert. Tests: fail-closed-Parametrisierung (unset/`""`/`on`/Müll/`OFF` -> weiter `repetition_loop`), Loop-Stream mit `off` endet mit normalem Content, `at_limit` stoppt auch mit `off`, Non-Stream-Usage-Verstoß mit `off` deaktiviert. Keine Benchmark-Läufe.
 
 ## Doku: Issue-Template und CI-Kommentar auf volle Suite (24.12.2026)
 
