@@ -3073,3 +3073,64 @@ Compaction-Blöcke werden hier fortlaufend hinten angehängt (Anlass-bezogen ode
 - App-`lms.exe` bei LOCALAPPDATA ist 64-Byte-Test-
   Stub (Wiederherstellung = LM-Studio-Reinstall durch
   den Nutzer; Sync nutzt Bundle-Fallback).
+
+=============== Memories 24.12.2026 / 12:34 ================
+## Objective
+- **Current:** P0 und P1 (Code + Live-Belege) abgeschlossen; Versand
+  per ship.ps1 durch den Nutzer ausstehend, danach P1-8-Planung.
+- **Completed:** P0 in Welle #18 gemergt; P1-5/6/7/9/10 umgesetzt,
+  reviewed und live belegt (Details in CHANGELOG.md, Abschnitt
+  24.12.2026, und PLANUNG.md "P1-Abarbeitung - Fortschritt").
+
+## Important Details
+- **Decisions:** KV-Paare werden seitenweise erhalten statt
+  symmetrisiert (ADR-0001) — aktuelle Backends koennen gemischt,
+  der fruehere F16-Fallback war ein Backend-Problem. Tabby verweigert
+  unabbbildbare Paare laut. evalplus in CI auf 0.3.1 gepinnt (der
+  Repo-Decoder spiegelt dessen Body). Reasoning-Budget 4096 als
+  Registry-Feld statt Treiber-256.
+- **Bug / Finding:** Korrektur zum Block oben (superseded): Die
+  Aussage "Quarantaene nur Liste, keine Anwendung" ist ueberholt —
+  der Nutzer wandte sie am 23.12. 17:19 selbst an (Feldbefund:
+  Registry 41 + Backup 90 disjunkt). F1-Ursache: Mehrdeutigkeit wurde
+  als Fehlen gewertet (Exit 2 trotz Erfolg). Live-Befunde: Limits-
+  Paarung 0 Trigger/0 Flips bei 12/12 codegleichen Ausgaben; Seed 42
+  ist nicht deterministisch (MATH 1/2 Antworttexte byte-identisch),
+  Agentic-Auswahl/-Konfiguration dagegen voll reproduzierbar.
+- **Architecture:** Keine neue Komponente; `kv_cache_policy` bleibt
+  die zentrale Stelle, der LM-Studio-Effektivvergleich ist das
+  Rueckfall-Netz fuer nicht unterstuetzte Paare.
+
+## ADR-Check
+- **ADR:** ja — `docs/adr/0001-preserve-mixed-kv-pairs.md`,
+  Ausloeser: echte Alternative (Symmetrisierung) explizit verworfen.
+
+## Work State
+### Completed
+- P1-5 Seed (EvalPlus + lm-eval-Payload-Assert + Live-Beleg),
+  P1-6 Env-Schalter + Paarung, P1-7 Registry 41->34 (missing 8->2),
+  P1-9 KV-Politik + NariQ-Kontext, P1-10 CI-Pytest + evalplus-Pin.
+### Active
+- Versand der lokalen Commits (ahead 13 + dieser Doku-Commit) durch
+  den Nutzer per ship.ps1.
+### Blocked
+- (keine harten)
+
+## Next Move
+1. Nutzer shipped per ship.ps1; CI beobachten.
+2. pre_review_checks.ps1 einmal live fahren (Nutzerlauf).
+3. P1-8: Stichprobenplan fuer die grosse Evaluation mit Nutzer.
+
+## Relevant Files
+- `PLANUNG.md`: P1-Fortschritt + Live-Ergebnisse.
+- `CHANGELOG.md`: alle Eintraege vom 24.12.2026.
+- `ergebnisse/p1-5-seed-20261224/`, `ergebnisse/p1-6-generation-limits-20261224/`: Live-Artefakte + SUMMARYs.
+- `data/model_registry.yaml` (gitignored, 34 Eintraege):
+  Backup `data/model_registry.yaml.bak-20261224-110644`.
+
+## Important Context
+- `config_changes` zeigt seit der Seitenerhaltung 28 KV-Differenzen
+  gegen die LMS-Ansicht — Anzeige, kein Sync ohne Einzelentscheid.
+- Historie nie umschreiben; Versand nur durch den Nutzer.
+- 5/12 CoderEval-Worker laufen im Denkkanal leer (thinking_only bei
+  4096 Budget) — bekanntes Template-/Budget-Thema, kein Guard-Effekt.

@@ -87,7 +87,7 @@ py -3.12 -m pip install -r requirements-dev.txt
 Install the runtime dependencies used by the benchmark pipelines as needed:
 
 ~~~powershell
-py -3.12 -m pip install lm-eval[api] evalplus psutil ruamel.yaml nvidia-ml-py3
+py -3.12 -m pip install lm-eval[api] "evalplus==0.3.1" psutil ruamel.yaml nvidia-ml-py3
 ~~~
 
 For MATH-500 and related lm-eval tasks, the project pins the ANTLR runtime

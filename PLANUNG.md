@@ -1413,6 +1413,7 @@ Evaluation und Bestätigung der aktiven Modelleinstellungen einen Lauf starten.
 - Befund aus dem A4-Lauf (`ergebnisse/a4-run-20261223/`): Alle drei Modelle erhielten auf ARC-Challenge den Score 0, obwohl die Rohantworten satzfoermig ("The best answer is X", Feld `extra.filtered_excerpt`) und damit auswertbar sind. Die Auswertung verlangt per `exact_match` das blanke Antwortzeichen; die Chat-Antwortform scheitert daran. Die ARC-Null ist damit ein Format-/Metrik-Artefakt und keine Wissensnote.
 - Vor jeder Verwendung von ARC als Wissensmass: Buchstaben-Extraktion aus der Satzantwort in die Auswertung einbauen (genau ein eigenstaendiges Antwortzeichen A-D; mehrdeutig/kein Zeichen bleibt 0) und mit Tests belegen (richtiger Buchstabe im Satz zaehlt, falscher nicht, fehlendes Zeichen bleibt 0).
 - Bis dahin ARC-Ergebnisse aus 2026 nur als Format-Befund fuehren, nicht als Qualitaetsvergleich zwischen Modellen.
+- Erledigt 24.12.: Filter (`custom-extract`) live belegt (5/5 richtige Buchstaben aus Satzantworten, A4-Rohantworten scored dort 0); s. Abschnitt "P1-Abarbeitung - Fortschritt" unten.
 
 ## Triage offener Punkte (24.12.2026)
 

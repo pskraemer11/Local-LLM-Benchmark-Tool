@@ -70,7 +70,7 @@ Die 6 Checks im Überblick:
 | 1   | Registry-Validierung (`validate --repro`)   | **Ja**            | `repro_issues.md` | Registry-, GGUF- und Provider-Runtime-Prüfungen               |
 | 2   | `ruff check . --no-fix`                     | **Ja**            | `lint_issues.md`  | Lint-Fehler blockieren                                        |
 | 3   | `mypy .`                                    | **Ja**            | —                 | Blockierender Vollbaum-Check (CI + pre-push/pre-review)      |
-| 4   | `pytest -q`                                 | **Ja**            | —                 | Vollsuite; zuletzt 893 Tests bestanden                        |
+| 4   | `pytest -q`                                 | **Ja**            | —                 | Vollsuite (tests/ + pytest/); 1806 gesammelt (24.12.2026)     |
 | 5   | GGUF-Header-Check                           | Nein (informativ) | `gguf_issues.md`  | Architektur-Fakten gegen GGUF-Header                          |
 | 6   | CHANGELOG + LM-Studio-Runtime-Konfiguration | Nein (advisory)   | —                 | Prüft CHANGELOG-Hinweis und `numParallelSessions`             |
 

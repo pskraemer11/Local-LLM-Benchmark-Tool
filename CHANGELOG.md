@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Doku-Gleichstand vor Versand (24.12.2026)
+
+- **docs:** README-Installationszeile pinnt `evalplus==0.3.1` wie CI; PLANUNG.md markiert den ARC-Punkt als erledigt (Live-Beleg 5/5); MEMORIES.md erhaelt den P1-Abschlussblock (24.12.) inkl. Quarantaene-Korrektur (Anwendung durch Nutzer am 23.12. bestaetigt, superseded zur Alt-Aussage); neue ADR `docs/adr/0001-preserve-mixed-kv-pairs.md` fuer die KV-Politik-Entscheidung; REVIEW-GATE-Testzahl (1806 gesammelt) und Projektstatus mit Update-Block vom 24.12. aktualisiert (Altstaende bleiben als Historie stehen). Nicht vorhandene Root-Dokumente bleiben bewusst abwesend: CONTRIBUTING.md, METHODOLOGY(.md/_de.md), README_de.md, SECURITY.md (Sicherheitsvertrag steht in AGENTS.md + .githooks/README.md).
+
 ## Live-Belege P1-5 (Seed) und P1-6 (Generation-Limits) gefahren (24.12.2026)
 
 - **docs(benchmark):** P1-6 gepaart (12 CoderEval-Worker, Limits an/aus, ein Serverstart): 0 Guard-Trigger und 0 Score-Flips in beiden Armen, eingefrorener Code 12/12 identisch (`ergebnisse/p1-6-generation-limits-20261224/`). P1-5 Seed-Beleg: MATH-500 (doc 334/115, seed 42 in den model_args belegt) Scores 1.0 in beiden Laeufen, Antworttexte 1/2 byte-identisch; Agentic (TC-04/TC-15) Auswahl, `config.seed=42`, Punkte und Tokens in beiden Laeufen identisch (`ergebnisse/p1-5-seed-20261224/`). Keine Codeaenderung durch die Laeufe.

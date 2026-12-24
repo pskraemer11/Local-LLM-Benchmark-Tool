@@ -2,6 +2,27 @@
 
 Stand: 2026-10-27 · Commit: `13f75c65`
 
+## Update 2026-12-24: P0/P1 abgeschlossen, Versand ausstehend
+
+Die Abschnitte unten sind der Stand vom 27.10./11.11.2026 und bleiben
+unveraendert (Historie). Aktueller Stand (24.12.2026):
+
+- P0 (Registry-Fixes F1–F8, Reasoning-Budget 4096 im Profil,
+  Antwort-Parsing-Umbau, ARC-Live-Beleg) ist in Welle #18 gemergt.
+  P1-5/6/7/9/10 sind umgesetzt, reviewed und live belegt; Details in
+  `PLANUNG.md` ("P1-Abarbeitung - Fortschritt") und `CHANGELOG.md`.
+- Registry lokal: 34 Eintraege, compare-missing 2, `validate --ci`
+  0 Blocker / 0 Hinweise. KV-Paare werden seitenweise erhalten
+  (`docs/adr/0001-preserve-mixed-kv-pairs.md`); TabbyAPI verweigert
+  unabbbildbare Paare laut. CI sammelt `tests/` + `pytest/`
+  (1806 Tests), `evalplus==0.3.1` ist gepinnt, `mypy .` bleibt
+  blockierend bei 0 Fehlern in 61 Dateien.
+- Die unten als offen gefuehrten Punkte vom 11.11. (fehlender
+  Linux-Job, 4 publisherlose Hinweise, uncommitted `.gitignore`)
+  sind inzwischen erledigt bzw. gegenstandslos.
+- Offen: Versand per `ship.ps1` (Nutzer), `pre_review_checks.ps1`
+  Live-Lauf (Nutzer), P1-8 Stichprobenplan (grosse Evaluation).
+
 ## Context Survey brief
 
 Question: Welche Struktur, Regeln, Datenflüsse und Veröffentlichungsrisiken hat das Benchmarks-Projekt, und welchen aktuellen Stand hat die Überarbeitung von Privatsphäre-, Testpfad-, Hook-, README- und Review-Gate-Ausgaben?
