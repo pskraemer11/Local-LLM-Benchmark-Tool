@@ -102,9 +102,9 @@ jobs:
 
       - name: Run tests
         run: |
-          # Quick smoke test (do not require LM Studio server). pytest's
-          # cacheprovider is disabled in pyproject.toml so runners never
-          # share a workspace cache between jobs.
+          # Full test suite via testpaths (tests/ + pytest/); no LM Studio
+          # server required. pytest's cacheprovider is disabled in
+          # pyproject.toml so runners never share a workspace cache between jobs.
           python -m pytest -q
 
   lint:

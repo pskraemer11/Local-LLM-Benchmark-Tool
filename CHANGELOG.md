@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Doku: Issue-Template und CI-Kommentar auf volle Suite (24.12.2026)
+
+- **docs:** Bug-Report-Template nennt jetzt `python -m pytest -q` statt `pytest tests/`; der CI-Kommentar beschreibt die volle Suite über `testpaths` (`tests/` + `pytest/`) statt eines Smoke-Tests. Keine Workflow-Verhaltensänderung, `evalplus` bleibt ungepinnt.
+
 ## EvalPlus-Decoder: Seed-Validierung vor Basis-Init (24.12.2026)
 
 - **fix(benchmark):** `_SeededOpenAIChatDecoder` validiert den Seed jetzt vor `super().__init__()` und weist den validierten Wert lokal zu; Direktkonstruktion mit ungültigem Seed schlägt vorher fehl, ohne den Basis-Decoder zu initialisieren. Produktionspfad über `run_evalplus` unverändert (dort wird ohnehin früh validiert). Tests: `seed=0` als gültiger Seed im Generierungs-Request und Float-Seed (`42.0`) als ValueError ergänzt.
