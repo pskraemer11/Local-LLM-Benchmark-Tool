@@ -596,6 +596,24 @@ def test_tabbyapi_runtime_values_override_config_fallback(monkeypatch: pytest.Mo
     assert calls[1][2]["read_body"] is False
 
 
+def test_tabbyapi_load_refuses_unmappable_kv_pair(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    provider = TabbyAPIProvider(
+        "http://[IP_ADDRESS]:5000/v1",
+        runtime_loader=lambda model: {"_kv_cache_unmappable": ("q8_0", "q5_1"), "cache_size": 32768},
+    )
+    calls: list[str] = []
+
+    def request_json(endpoint: str, **kwargs: object) -> dict:
+        calls.append(endpoint)
+        return {}
+
+    monkeypatch.setattr(provider, "request_json", request_json)
+    assert provider.load_model("model-a") == (False, None)
+    # Only the current-model probe ran; no load was attempted.
+    assert calls == ["/model"]
+    assert "refused" in capsys.readouterr().out
+
+
 def test_tabbyapi_unload_is_idempotent_when_no_model_is_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
     provider = TabbyAPIProvider("http://127.0.0.1:5000/v1")
     calls: list[str] = []

@@ -654,6 +654,16 @@ def _reported_reasoning_tokens(usage: dict[str, Any]) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
+def _generation_limits_disabled() -> bool:
+    """Return True only for BENCHMARK_GENERATION_LIMITS=off (exact, fail-closed).
+
+    Unset, empty, or any other value keeps the generation limits on. The
+    switch exists for paired on/off measurement on the same worker tasks;
+    the default stays on.
+    """
+    return os.environ.get("BENCHMARK_GENERATION_LIMITS") == "off"
+
+
 def _cancel_stream_response(response: Any) -> None:
     """Interrupt urllib3's blocking read before releasing the SSE response."""
     shutdown = getattr(getattr(response, "raw", None), "shutdown", None)
@@ -719,6 +729,9 @@ def _stream_chat_completion(
             resp = None
             content_guard = RepetitionGuard()
             reasoning_guard = RepetitionGuard()
+            # Exact "off" disables repetition/usage limits only; the
+            # max_tokens at_limit stop below stays active in both arms.
+            limits_disabled = _generation_limits_disabled()
             try:
                 sess = requests.Session()
                 options = body.get("stream_options")
@@ -763,7 +776,11 @@ def _stream_chat_completion(
                     content_delta = delta.get("content")
                     content_delta = content_delta if isinstance(content_delta, str) else ""
                     reasoning_delta = _extract_reasoning_delta(delta)
-                    repetition = content_guard.feed(content_delta) or reasoning_guard.feed(reasoning_delta)
+                    repetition = (
+                        False
+                        if limits_disabled
+                        else content_guard.feed(content_delta) or reasoning_guard.feed(reasoning_delta)
+                    )
                     with result_lock:
                         if isinstance(usage, dict):
                             result["usage"] = usage
@@ -771,10 +788,14 @@ def _stream_chat_completion(
                             result["finish_reason"] = choice["finish_reason"]
                         result["content"] += content_delta
                         result["thinking"] += reasoning_delta
-                        result["violation"] = generation_usage_violation(
-                            body,
-                            result["usage"],
-                            reasoning_budget=reasoning_budget,
+                        result["violation"] = (
+                            None
+                            if limits_disabled
+                            else generation_usage_violation(
+                                body,
+                                result["usage"],
+                                reasoning_budget=reasoning_budget,
+                            )
                         )
                         if repetition:
                             result["error_type"] = "repetition_loop"
@@ -797,7 +818,7 @@ def _stream_chat_completion(
                         break
                     if at_limit:
                         break
-                if content_guard.finish() or reasoning_guard.finish():
+                if not limits_disabled and (content_guard.finish() or reasoning_guard.finish()):
                     with result_lock:
                         if result["violation"] is None and result.get("error_type") is None:
                             result["error_type"] = "repetition_loop"
@@ -1045,7 +1066,12 @@ def _non_streaming_fallback(
         content, think_tags = strip_thinking_tokens(raw_content)
         thinking_tokens += think_tags
         usage = result.get("usage", {})
-        violation = generation_usage_violation(body, usage, reasoning_budget=reasoning_budget)
+        # Same fail-closed switch as the streaming path (see _generation_limits_disabled).
+        violation = (
+            None
+            if _generation_limits_disabled()
+            else generation_usage_violation(body, usage, reasoning_budget=reasoning_budget)
+        )
         if violation is not None:
             raise GenerationLimitError(violation, usage)
         exact_reasoning = _reported_reasoning_tokens(usage)

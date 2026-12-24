@@ -120,17 +120,18 @@ def test_model_registry_derives_provider_specific_runtime(tmp_path: Path) -> Non
 
     assert tabbyapi_runtime["max_seq_len"] == 32768
     assert tabbyapi_runtime["cache_size"] == 32768
-    assert tabbyapi_runtime["cache_mode"] == "8,8"
+    # fp16/fp16 is preserved as f16/f16 (canonical alias), not snapped to q8.
+    assert tabbyapi_runtime["cache_mode"] == "FP16"
     assert unsloth_runtime["context_length"] == 32768
-    assert unsloth_runtime["cache_type_k"] == "q8_0"
-    assert unsloth_runtime["cache_type_v"] == "q8_0"
+    assert unsloth_runtime["cache_type_k"] == "f16"
+    assert unsloth_runtime["cache_type_v"] == "f16"
     assert unsloth_runtime["kv_unified"] is True
     assert unsloth_runtime["chat_template_file"] == str(
         tmp_path / "gpt-oss-20b-template_unsloth.jinja"
     )
     assert llama_runtime["context_length"] == 32768
-    assert llama_runtime["cache_type_k"] == "q8_0"
-    assert llama_runtime["cache_type_v"] == "q8_0"
+    assert llama_runtime["cache_type_k"] == "f16"
+    assert llama_runtime["cache_type_v"] == "f16"
     assert llama_runtime["kv_unified"] is True
     assert llama_runtime["reasoning_format"] == "deepseek"
     assert llama_runtime["reasoning_effort"] == "medium"
@@ -345,3 +346,18 @@ def test_provider_override_cannot_replace_validated_companion(tmp_path: Path, ov
     }}
     with pytest.raises(ValueError, match="override conflicts"):
         ModelRegistry(lambda: registry).provider_runtime("vendor/model@q6_k", "llama_cpp")
+
+def test_tabbyapi_runtime_marks_unmappable_mixed_pair(tmp_path: Path) -> None:
+    registry = {
+        "mixed/model@q4_k_m": {"context_length": 32768, "k_cache": "q8_0", "v_cache": "q5_1"},
+        "plain/model@q4_k_m": {"context_length": 32768, "k_cache": "q4_0", "v_cache": "q4_0"},
+    }
+    model_registry = ModelRegistry(lambda: registry, template_root=tmp_path)
+
+    mixed = model_registry.provider_runtime("mixed/model@q4_k_m", "tabbyapi")
+    assert "cache_mode" not in mixed
+    assert mixed["_kv_cache_unmappable"] == ("q8_0", "q5_1")
+
+    plain = model_registry.provider_runtime("plain/model@q4_k_m", "tabbyapi")
+    assert plain["cache_mode"] == "4,4"
+    assert "_kv_cache_unmappable" not in plain

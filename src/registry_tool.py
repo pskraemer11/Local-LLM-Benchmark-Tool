@@ -5720,7 +5720,7 @@ def cmd_pipeline(
     print(
         f"[INVENTUR] LM Studio: {len(inventory.lms_models)} passende Modelle "
         f"({len(inventory.raw_lms_models)} gesamt); Configs: {len(inventory.configs)}; "
-        f"GGUF-Dateien: {len(inventory.gguf_candidates)}"
+        f"GGUF-Kandidaten (nach Blacklist-/Support-Filter): {len(inventory.gguf_candidates)}"
     )
 
     print("[2] Registry <> LMS <> Configs (compare) ...")

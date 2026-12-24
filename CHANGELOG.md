@@ -6,6 +6,51 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Doku-Gleichstand vor Versand (24.12.2026)
+
+- **docs:** README-Installationszeile pinnt `evalplus==0.3.1` wie CI; PLANUNG.md markiert den ARC-Punkt als erledigt (Live-Beleg 5/5); MEMORIES.md erhaelt den P1-Abschlussblock (24.12.) inkl. Quarantaene-Korrektur (Anwendung durch Nutzer am 23.12. bestaetigt, superseded zur Alt-Aussage); neue ADR `docs/adr/0001-preserve-mixed-kv-pairs.md` fuer die KV-Politik-Entscheidung; REVIEW-GATE-Testzahl (1806 gesammelt) und Projektstatus mit Update-Block vom 24.12. aktualisiert (Altstaende bleiben als Historie stehen); die Checks-Tabelle in REVIEW-GATE.md ist mit dem Markdown-Tabellen-Formatter (Skill `markdown-table-formatting`) ausgerichtet und `--check`-gruen. Nicht vorhandene Root-Dokumente bleiben bewusst abwesend: CONTRIBUTING.md, METHODOLOGY(.md/_de.md), README_de.md, SECURITY.md (Sicherheitsvertrag steht in AGENTS.md + .githooks/README.md).
+
+## Live-Belege P1-5 (Seed) und P1-6 (Generation-Limits) gefahren (24.12.2026)
+
+- **docs(benchmark):** P1-6 gepaart (12 CoderEval-Worker, Limits an/aus, ein Serverstart): 0 Guard-Trigger und 0 Score-Flips in beiden Armen, eingefrorener Code 12/12 identisch (`ergebnisse/p1-6-generation-limits-20261224/`). P1-5 Seed-Beleg: MATH-500 (doc 334/115, seed 42 in den model_args belegt) Scores 1.0 in beiden Laeufen, Antworttexte 1/2 byte-identisch; Agentic (TC-04/TC-15) Auswahl, `config.seed=42`, Punkte und Tokens in beiden Laeufen identisch (`ergebnisse/p1-5-seed-20261224/`). Keine Codeaenderung durch die Laeufe.
+
+## TabbyAPI verweigert unabbbildbare KV-Paare laut (24.12.2026)
+
+- **fix(tabbyapi):** Review-Folge zu 91756746 (Nutzerentscheid): Kann ein Registry-KV-Paar keinem Tabby-Modus zugeordnet werden (gemischt wie q8_0/q5_1 oder ununterstützt symmetrisch wie q5_1/q5_1), markiert `provider_runtime("tabbyapi")` den Lauf als `_kv_cache_unmappable` und der Tabby-Loader verweigert den Load mit Fehlermeldung (kein stiller Fallback auf die Server-`config.yml` bei gleichzeitiger Registry-Anzeige). Ein explizit gesetztes `cache_mode` im Registry-`tabbyapi`-Block bleibt wirksam. Der symmetrische Modus `q4_0/q4_0` wird neu auf `4,4` abgebildet (fehlte in der Modus-Map). Wiederverwendung eines bereits geladenen Modells bleibt unberührt. Tests: Marker in der Registry-Ableitung, Load-Verweigerung ohne Load-Aufruf (136 fokussierte Tests grün). Keine Live-Läufe.
+
+## Gemischte KV-Cache-Paare werden erhalten (24.12.2026)
+
+- **feat(kv):** `normalize_kv_pair` symmetrisiert nicht mehr zu q4_0/q8_0, sondern erhält die kanonischen K/V-Typen je Seite (fehlende Seite spiegelt die gesetzte; beide fehlend bleibt der Provider-Default q8_0/q8_0 über `runtime_kv_pair`; Müllwerte werfen weiterhin fail-closed). Grund: Die aktuellen lokalen Backends unterstützen gemischte Paare — der native llama.cpp-Build mit kompilierten FlashAttention-Paaren (u. a. q8_0/q5_1, q5_1/q5_1) und LM Studios gebündeltes Backend in neuerer Version (Nutzerangabe 24.12.); der frühere F16-Rückfall war ein Backend-Problem, kein Prinzip. Damit wird der Nutzerstandard k q8_0 / v q5_1 (große Modelle q5_1/q5_1) erstmals wirksam — die Registry-Einträge für Inkling/Muse standen bereits auf q8_0/q5_1 und wirkten bisher als q8_0/q8_0. Die LM-Studio-Effektivprüfung (`_kv_cache_matches`) akzeptiert gemischte Beobachtungen bei seitenweisem Match und lehnt "invalid"/F16-Rückfall weiterhin ab; TabbyAPI bleibt symmetrisch (Kompatibilitäts-Provider; Verweigerung bei unabbbildbarem Paar s. Eintrag oben). Bewusste Grenze: keine Beschränkung auf kompilierte FA-Paarlisten — exotische Paare können nativ mit F16-Fallback laufen (Log) und werden im LM-Studio-Pfad als Mismatch erkannt. Tests: `test_kv_cache_policy.py` und die Provider-/Registry-Suiten auf Seitenerhaltung umgestellt (472 fokussierte Tests grün, Ruff/mypy sauber); Registry-Daten unverändert (Hash gleich, `validate --ci` Exit 0). Keine Live-Läufe. Review-Folgefix: Funktions-Docstring von `normalize_kv_pair` auf Seitenerhaltung korrigiert; Tests für vertauschte Seiten und `invalid` gegen erwartungsloses Paar ergänzt (70 KV-Tests). Status-Label ehrlich gemacht: „GGUF-Kandidaten (nach Blacklist-/Support-Filter)" statt „GGUF-Dateien" (JSON-Feld `local_gguf` unverändert); `config_changes` zeigt seit der Seitenerhaltung 28 seitenweise KV-Differenzen gegen die LMS-Ansicht (vorher symmetrisiert verdeckt) — reine Anzeige, kein Import.
+
+## Test-Isolation gegen Generation-Limits-Env; t_out-Klarstellung (24.12.2026)
+
+- **test:** `tests/conftest.py` löscht `BENCHMARK_GENERATION_LIMITS` in der autouse-Isolation (Review-Befund zu 26e00c72: mit gesetzter Variable in der Prozessumgebung fielen 6 vorbestehende Repetition-Tests). Tests, die den Schalter prüfen, setzen ihn selbst per monkeypatch; verifiziert auch mit `off` in der Prozessumgebung.
+- **docs(benchmark):** Klarstellung zum Env-Schalter: Die Non-Stream-Prüfung `t_out > max_tokens` in `generate_answer` bleibt auch bei `off` aktiv (Output-Cap-Semantik: Server meldet mehr Tokens als angefordert, `output_budget_exceeded` in beiden Armen) — sie ist kein Repetition-/Usage-Guard. Im Streaming-Default ist sie hinter den Early-Returns unerreichbar; die gepaarte Messung läuft im Streaming-Modus.
+
+## evalplus in CI gepinnt (24.12.2026)
+
+- **ci:** `evalplus==0.3.1` in ci.yml und review.yml (Windows+Linux) gepinnt. Der `_SeededOpenAIChatDecoder` aus f3994222 spiegelt den codegen-Body von evalplus 0.3.1; ein unangepinntes Update könnte die Subclass still divergieren lassen. Hebt das "evalplus bleibt ungepinnt" aus dem 62bc6eaa-Eintrag auf.
+
+## Generation-Limits per Env-Schalter abschaltbar (24.12.2026)
+
+- **feat(benchmark):** Neuer fail-closed-Schalter `BENCHMARK_GENERATION_LIMITS` in `custom_benchmark.py`: nur der exakte Wert `off` deaktiviert Repetition-Guard (`feed`/`finish`) und Usage-Verstoßprüfung (Streaming und Non-Stream-Fallback); ungesetzt, leer oder jeder andere Wert lässt die Limits an. Zentraler Helfer `_generation_limits_disabled()` statt dupliziertem Env-Lookup. Zweck ist die gepaarte Messung an/aus auf denselben Worker-Aufgaben; Default bleibt an. Der `at_limit`-Abbruch (max_tokens-Semantik) bleibt in beiden Armen aktiv; ebenso die Non-Stream-Prüfung `t_out > max_tokens` in `generate_answer` (Output-Cap-Semantik, kein Guard; Klarstellung s. Eintrag oben); `generation_limits.py` und die Provider-Basis (`providers/base.py`) sind unverändert. Tests: fail-closed-Parametrisierung (unset/`""`/`on`/Müll/`OFF` -> weiter `repetition_loop`), Loop-Stream mit `off` endet mit normalem Content, `at_limit` stoppt auch mit `off`, Non-Stream-Usage-Verstoß mit `off` deaktiviert. Keine Benchmark-Läufe.
+
+## Doku: Issue-Template und CI-Kommentar auf volle Suite (24.12.2026)
+
+- **docs:** Bug-Report-Template nennt jetzt `python -m pytest -q` statt `pytest tests/`; der CI-Kommentar beschreibt die volle Suite über `testpaths` (`tests/` + `pytest/`) statt eines Smoke-Tests. Keine Workflow-Verhaltensänderung, `evalplus` bleibt ungepinnt.
+
+## EvalPlus-Decoder: Seed-Validierung vor Basis-Init (24.12.2026)
+
+- **fix(benchmark):** `_SeededOpenAIChatDecoder` validiert den Seed jetzt vor `super().__init__()` und weist den validierten Wert lokal zu; Direktkonstruktion mit ungültigem Seed schlägt vorher fehl, ohne den Basis-Decoder zu initialisieren. Produktionspfad über `run_evalplus` unverändert (dort wird ohnehin früh validiert). Tests: `seed=0` als gültiger Seed im Generierungs-Request und Float-Seed (`42.0`) als ValueError ergänzt.
+
+## CI sammelt die volle pytest-Suite (24.12.2026)
+
+- **ci:** `ci.yml` (Ubuntu) und `review.yml` (Windows und Linux) fuehren jetzt `python -m pytest -q` statt `python -m pytest tests/ -v --tb=short` aus; `testpaths` in `pyproject.toml` (`tests` + `pytest`) greift damit in allen drei Jobs (lokal 1806 Tests gesammelt). `pytest/test_template_drift.py` skippt ohne lokale Registry/GGUF sauber (in CI nicht vorhanden, kein Fail), `pytest/conftest.py`-tmp_path unter `pytest/artifacts/` (gitignored) unveraendert. `actionlint` Exit 0, beide YAMLs geparst. Keine Test- oder Codeaenderung, keine Laeufe.
+
+## EvalPlus-Seed erreicht den Generierungs-Request (24.12.2026)
+
+- **fix(benchmark):** Vorher steuerte `seed` in `run_evalplus` nur die `rng.sample`-Auswahl; unvalidiert und ohne Wirkung auf die Generierung. Jetzt wird der Seed einmal am Anfang per `_validate_request_seed` validiert (`True`/`"42"` -> ValueError vor der Dataset-Ladung) und der validierte Wert fuer Auswahl und Generierung genutzt. Neuer Repo-Wrapper `_seeded_openai_chat_decoder_class` (Subclass von evalplus' `OpenAIChatDecoder`, lazy import wie die uebrigen evalplus-Importe) reicht `seed=` an `make_auto_request` durch; bei `None` bleibt der Request unveraendert, gleiches Seed je Request wie im Custom-Pfad (kein seed+Index). Kein Patch in site-packages, kein evalplus-Upgrade, `.jsonl`-Format (`task_id`/`solution`) unveraendert. Tests: `TestEvalPlusSeed` (seed=42 im Fake-Request, None ohne seed-Kwarg, True/`"42"` ValueError) plus Payload-Assertion `seed=42` in `pytest/test_lmeval_backend.py` (Payload-Test existierte, die Assertion fehlte). Keine Live-Laeufe.
+
 ## Registry-Doku: --write-experts als wirkungslos dokumentiert (24.12.2026)
 
 - **docs(registry):** README und Architecture-Doku auf den Ist-Stand aus 7c14376a gebracht: `experts` kommt via `sync-from-gguf` aus dem GGUF-Header (`expert_used_count`), nicht aus LM-Studio-Configs; `--write-experts` ist eine wirkungslose No-op (ehrliche Meldung, kein Schreibmodus, kein Import) und `compare` schlägt `experts` nicht mehr aus Configs vor. Test `test_validate_ci_marks_skipped_categories_instead_of_zero` pinnt jetzt die vollständige Liste der 9 übersprungenen `--ci`-Kategorien inklusive Zählung, sodass Umbenennung oder Ergänzung fehlschlägt. Nur Doku und Test, keine Codeänderung, keine Läufe.

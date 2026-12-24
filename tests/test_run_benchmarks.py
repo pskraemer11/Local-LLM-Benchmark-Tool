@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NoReturn
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -803,6 +804,79 @@ class TestBuildLmevalCmd:
         for bad_seed in (True, "42", 1.5):
             with pytest.raises(ValueError, match="seed must be an int"):
                 rb.run_agentic({"key": "m", "display": "M"}, limit=1, seed=bad_seed)
+
+
+# ======================================================================
+# EvalPlus seed forwarding
+# ======================================================================
+
+
+class TestEvalPlusSeed:
+    """The validated seed must reach the EvalPlus generation request.
+
+    evalplus 0.3.1 has no seed parameter on its decoder, but
+    make_auto_request forwards **kwargs to the chat-completions client,
+    so the repo wrapper passes seed= per request (same semantics as the
+    custom path: the same seed for every request, no seed+index).
+    """
+
+    def _codegen_with_fake_request(self, monkeypatch: pytest.MonkeyPatch, seed: int | None) -> dict[str, object]:
+        from evalplus.gen.util import openai_request
+
+        captured: dict[str, object] = {}
+
+        def fake_make_auto_request(client: object, **kwargs: object) -> SimpleNamespace:
+            captured.update(kwargs)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="code"))])
+
+        monkeypatch.setattr(openai_request, "make_auto_request", fake_make_auto_request)
+        decoder_cls = rb._seeded_openai_chat_decoder_class()
+        decoder = decoder_cls(
+            name="local-model",
+            temperature=0.0,
+            instruction_prefix="Solve:",
+            seed=seed,
+        )
+        outputs = decoder.codegen("def f(): pass", do_sample=False, num_samples=1)
+        assert outputs == ["code"]
+        return captured
+
+    def test_seed_reaches_generation_request(self, monkeypatch):
+        captured = self._codegen_with_fake_request(monkeypatch, seed=42)
+        assert captured["seed"] == 42
+        assert captured["model"] == "local-model"
+        assert captured["n"] == 1
+
+    def test_no_seed_kwarg_when_seed_is_none(self, monkeypatch):
+        captured = self._codegen_with_fake_request(monkeypatch, seed=None)
+        assert "seed" not in captured
+
+    def test_seed_zero_is_valid_and_reaches_request(self, monkeypatch):
+        captured = self._codegen_with_fake_request(monkeypatch, seed=0)
+        assert captured["seed"] == 0
+
+    def test_decoder_rejects_bool_and_non_int_seed(self):
+        decoder_cls = rb._seeded_openai_chat_decoder_class()
+        for bad_seed in (True, "42", 42.0):
+            with pytest.raises(ValueError, match="seed must be an int"):
+                decoder_cls(name="local-model", temperature=0.0, seed=bad_seed)
+
+    def test_run_evalplus_rejects_bool_and_non_int_seed_before_dataset_load(self, monkeypatch, tmp_path):
+        import evalplus.data as evalplus_data
+
+        def fail_on_dataset_load(*args: object, **kwargs: object) -> NoReturn:
+            raise AssertionError("dataset must not load before seed validation")
+
+        monkeypatch.setattr(evalplus_data, "get_human_eval_plus", fail_on_dataset_load)
+        monkeypatch.setattr(evalplus_data, "get_mbpp_plus", fail_on_dataset_load)
+        monkeypatch.setattr(rb, "RESULTS_DIR", str(tmp_path))
+        for bad_seed in (True, "42"):
+            with pytest.raises(ValueError, match="seed must be an int"):
+                rb.run_evalplus(
+                    {"key": "m", "display": "M"},
+                    {"dataset": "humaneval", "name": "HumanEval+"},
+                    seed=bad_seed,
+                )
 
 
 # ======================================================================

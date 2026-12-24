@@ -40,6 +40,7 @@ _TABBYAPI_CACHE_MODES = {
     "q8": "8,8",
     "q6": "6,6",
     "q4": "4,4",
+    "q4_0": "4,4",
 }
 def load_registry(path: Path | None = None) -> dict[str, Any]:
     """Load ``model_registry.yaml`` as a plain mapping."""
@@ -179,6 +180,14 @@ class ResolvedRegistryEntry:
                 overrides["cache_mode"] = cache_mode
             # Registry-specific provider fields win over the derived defaults.
             overrides.update({key: value for key, value in explicit.items() if value is not None})
+            if cache_mode is None and "cache_mode" not in overrides:
+                kv_pair = (runtime.get("k_cache"), runtime.get("v_cache"))
+                if kv_pair[0] is not None and kv_pair[1] is not None:
+                    # No Tabby mode represents this pair (mixed or unsupported
+                    # symmetric). Mark it so the Tabby loader refuses loudly
+                    # instead of silently falling back to the server default
+                    # while metadata shows the registry pair.
+                    overrides["_kv_cache_unmappable"] = kv_pair
             return overrides
 
         if provider in {"lmstudio", "lm_studio"}:

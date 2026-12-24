@@ -1413,6 +1413,7 @@ Evaluation und Bestätigung der aktiven Modelleinstellungen einen Lauf starten.
 - Befund aus dem A4-Lauf (`ergebnisse/a4-run-20261223/`): Alle drei Modelle erhielten auf ARC-Challenge den Score 0, obwohl die Rohantworten satzfoermig ("The best answer is X", Feld `extra.filtered_excerpt`) und damit auswertbar sind. Die Auswertung verlangt per `exact_match` das blanke Antwortzeichen; die Chat-Antwortform scheitert daran. Die ARC-Null ist damit ein Format-/Metrik-Artefakt und keine Wissensnote.
 - Vor jeder Verwendung von ARC als Wissensmass: Buchstaben-Extraktion aus der Satzantwort in die Auswertung einbauen (genau ein eigenstaendiges Antwortzeichen A-D; mehrdeutig/kein Zeichen bleibt 0) und mit Tests belegen (richtiger Buchstabe im Satz zaehlt, falscher nicht, fehlendes Zeichen bleibt 0).
 - Bis dahin ARC-Ergebnisse aus 2026 nur als Format-Befund fuehren, nicht als Qualitaetsvergleich zwischen Modellen.
+- Erledigt 24.12.: Filter (`custom-extract`) live belegt (5/5 richtige Buchstaben aus Satzantworten, A4-Rohantworten scored dort 0); s. Abschnitt "P1-Abarbeitung - Fortschritt" unten.
 
 ## Triage offener Punkte (24.12.2026)
 
@@ -1449,3 +1450,89 @@ Bewertung je Achse: **Q** = Benchmark-Qualitaet (wird Falsches gemessen?),
 
 Empfohlene Reihenfolge: ARC-Beleg (4) -> Budget-Profil (2) -> Registry-Wahrheit (1) ->
 Parsing-Transparenz (3) -> Seed/Geruest-Reste (5, 6) -> grosse Evaluation (8).
+
+### P1-Abarbeitung - Stand und Plan (24.12.2026, nach Versand Welle #18)
+
+**P0 abgeschlossen** (alle vier Punkte umgesetzt, reviewed und in Welle #18
+gemergt, commit `99d9d315`):
+
+- P0-1 Registry: Fixes F1-F8 in `registry_tool.py` (Mehrdeutigkeit = Hinweis
+  statt missing, Move-Dedupe, Exit 0 bei Erfolg, Stub-Backup, ehrliche
+  `--write-experts`-No-op, `--ci`-Anzeige "uebersprungen", INFO-Buendelung,
+  Vergleichsdifferenz-Hinweis). Review PASS; Doku-Angleichung inkl.
+  Experten-Autoritaet (GGUF-owned) nachgezogen.
+- P0-2 Budget: `reasoning_budget: 4096` als Registry-Feld bei
+  Qwen3.5-9B-MTP und LFM2.5-24B (EuroLLM ohne, instruct); maschinenlokal
+  in `data/model_registry.yaml`, per Backup gesichert, `validate --ci`
+  gruen. Kein Code geaendert - Loader-Kette war bereits vorhanden
+  (`model_registry.py:349-363` -> `llama_cpp_args.py` -> Server-Flag).
+- P0-3 Parsing: drei Commits - Extraktions-Provenienz
+  (`extraction_method`/`fence_count`/`fence_index` in Ergebnis + CSV),
+  erster nicht-leerer Fence gewinnt, `"\n```\n"` aus den Stop-Tokens
+  entfernt, ungeschlossenes Thinking wird als Thinking behandelt,
+  Verhaeltnis-Heuristik geloescht, Def-Capture nimmt nach Prosa wieder
+  Code auf, Bare-Erkennung gehaertet. Folge-Fixes: try/except-Koepfe im
+  Resume, leerer Alt-Fence faellt durch, Prosa-"for" ausgeschlossen.
+  Review PASS. Bewusst offen: DS1000-Tagkette (Inspect-Evals-Muster),
+  Rest-Stop-Marker `"\n# Task"` (Restrisiko), Nested-Thinking-Tiefe.
+- P0-4 ARC: Live-Beleg 5/5 mit `custom-extract`; ARC-Null in A4 war
+  Format-Artefakt.
+
+**P1-Reihenfolge (Nutzerentscheid 24.12.): 5 -> 6 -> 7 -> 9 -> 10, dann 8.**
+
+| # | Naechster Schritt (konkret) | Nutzerentscheid noetig? |
+|---|---|---|
+| 5 | EvalPlus-Generierungs-Seed nachziehen (Mechanik pruefen: evalplus-API vs. Request-Body), dann Live-Beleg lm-eval/Agentic seed 42 x2 (MATH 2 Docs, Agentic 2 Szenarien) gegen Kontrolle ohne Seed. | Nein (Seed 42 steht fest). |
+| 6 | Gepaarte Messung generation_limits an/aus auf Worker-Aufgaben (A3-Umfang wiederverwenden); vorher in A3/A4-Artefakten zaehlen, ob Guard/Usage je ueberhaupt triggerte. | Umfang/Umfang-Abstimmung. |
+| 7 | Tabelle ueber alle 41 Registry-Eintraege (komplett / GGUF-ohne-LMS / Leiche) + Vorschlag je compare-missing-Key (8) und je publisherloser Mehrdeutigkeit (3); Scan-Label ehrlich umbenennen. | Ja - Bindung/Streichung je Key. |
+| 9 | Je der 5 config_changes-Felder Registry- vs. LMS-Wert und sync-Verhalten darstellen; Entscheidung je Feld. | Ja - je Feld uebernehmen/ignorieren. |
+| 10 | pytest/ in ci.yml/review.yml einhaengen (Skip-Verhalten bei fehlender Registry bedenken); pre_review_checks.ps1 einmal live nach REVIEW-GATE.md. | Nein. |
+| 8 | Grosse gepaarte Evaluation erst nach 5-7 planen (Screening-A4 bleibt Screening). | Ja - Stichprobenplan. |
+
+Zustaendigkeit: Entwurf je Punkt laeuft beim Researcher (lesend); Umsetzung
+per coder nach Freigabe; Entscheidungen (7, 9, 8) als Vorlage beim Nutzer.
+
+### P1-Abarbeitung - Fortschritt (24.12.2026, Code-Teile aller Punkte)
+
+Stand: Code-Teile von P1-5, 6, 7, 9, 10 umgesetzt und reviewed (Gate PASS je
+Gruppe); ausstehend nur die Live-Belege (P1-5 Seed x2, P1-6 Paarung) und
+P1-8. Lokal auf `main` ahead 11, Versand durch Nutzer (ship.ps1) ausstehend.
+
+- P1-5 Code: EvalPlus-Seed validiert und je Request an den Server
+  (`f3994222`, `1cf6d34d`); lm-eval-Payload-Test pinnt seed 42. Wichtig:
+  lm-eval sendet ohne `--seed` weiterhin seed 1234 — "Kontrolle ohne Seed"
+  ist faktisch 42 gegen 1234. Live-Beleg gefahren (24.12.):
+  `ergebnisse/p1-5-seed-20261224/` — MATH driven-IDs und Scores (1.0)
+  in beiden Laeufen identisch, model_args zeigen seed 42; Antworttexte
+  1/2 byte-identisch (seed != deterministisch). Agentic: Szenarien
+  TC-04/TC-15, config.seed 42 und Fingerprint identisch, Punkte/Tokens
+  voll gleich.
+- P1-6 Code: Env-Schalter `BENCHMARK_GENERATION_LIMITS=off` (fail-closed,
+  `26e00c72`); Zaehlung A3/A4: 0 Guard-/Usage-Trigger in 102 Worker-
+  Generierungen. Paarung gefahren (24.12.):
+  `ergebnisse/p1-6-generation-limits-20261224/` — 0 Trigger und 0
+  Score-Flips in beiden Armen, eingefrorener Code 12/12 byte-identisch;
+  5/12 thinking_only in beiden Armen (Denkkanal-Thema, kein Guard).
+  Urteil: in dieser Stichprobe kein messbarer Effekt; ein Loop-getriebener
+  Task fehlt fuer einen Wirkungsnachweis.
+- P1-7 erledigt: Registry 41 -> 34 (7 Keys gestrichen: 2 Reranker,
+  clef-flash, 3 Leichen/Duplikate, zai-org/glm-4.6v; GGUF-only rnj-1-instruct
+  und magnitudedev bewusst behalten), compare-missing 8 -> 2,
+  `validate --ci` 0 Hinweise. Lokale Run-Specs auf den lmstudio-community-
+  Key umgebogen (gitignored). GGUF-Label ehrlich ("GGUF-Kandidaten nach
+  Blacklist-/Support-Filter").
+- P1-9 erledigt: q4_0-KV-Vorschlaege verworfen; Nutzerstandard k q8_0 /
+  v q5_1 (grosse Modelle q5_1/q5_1) — dafuer KV-Politik umgebaut:
+  `normalize_kv_pair` erhaelt Paare seitenweise (`91756746`), LM-Studio-
+  Effektivvergleich seitenweise, Tabby verweigert unabbbildbare Paare
+  laut (`c4eef608`). NariQ-Kontext 147456 uebernommen. Folgebefund:
+  `config_changes` zeigt jetzt 28 seitenweise KV-Differenzen gegen die
+  LMS-Ansicht (vorher symmetrisiert verdeckt) — reine Anzeige, kein Sync.
+- P1-10 erledigt: `pytest/` in CI/Review gesammelt (`50b07da1`),
+  evalplus==0.3.1 gepinnt (`229e010b`). pre_review_checks.ps1 bleibt
+  Nutzer-Live-Lauf (Guard verweigert ihn Agenten).
+
+Naechste Schritte: Live-Belege P1-5/P1-6 sind gefahren (s. o.). Offen
+bleiben: Versand der lokalen Commits per ship.ps1 (Nutzer), danach
+P1-8 Stichprobenplan mit Nutzer und der pre_review_checks-Live-Lauf
+(Nutzer).

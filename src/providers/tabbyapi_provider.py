@@ -197,6 +197,16 @@ class TabbyAPIProvider(HttpProvider):
         current = self.current_model()
         if current and current["model_identifier"] == model_identifier:
             return True, model_identifier
+        if self._runtime_loader is not None:
+            runtime = self._runtime_loader(model_identifier)
+            unmappable = runtime.get("_kv_cache_unmappable") if runtime else None
+            if unmappable:
+                print(
+                    f"[ERROR] TabbyAPI load refused for {model_identifier}: registry KV pair "
+                    f"{unmappable[0]}/{unmappable[1]} has no TabbyAPI cache_mode; refusing "
+                    "silent server-default fallback."
+                )
+                return False, None
         payload = {"model_name": model_identifier, **self._load_args(model_identifier)}
         response = self.request_json(
             "/model/load",

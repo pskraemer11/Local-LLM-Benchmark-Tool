@@ -40,5 +40,5 @@ If applicable, add screenshots to help explain your problem.
 **Additional context**
 - Does the error happen for ALL models or just specific ones?
 - Is this a regression (worked before, broken now) or new?
-- Have you run `pytest tests/` locally? If so, do the dependency
+- Have you run `python -m pytest -q` locally? If so, do the dependency
   tests pass (`tests/test_dependencies.py`)?

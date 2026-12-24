@@ -64,9 +64,15 @@ if _SRC_DIR not in sys.path:
 
 @pytest.fixture(autouse=True)
 def isolate_test_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep tests isolated from live provider credentials."""
+    """Keep tests isolated from live provider credentials.
+
+    Also clears benchmark runtime switches (e.g. BENCHMARK_GENERATION_LIMITS)
+    so tests are green regardless of the developer/machine environment;
+    tests that exercise a switch set it explicitly themselves.
+    """
 
     for _env_var in (
+        "BENCHMARK_GENERATION_LIMITS",
         "UNSLOTH_API_BASE",
         "UNSLOTH_LOCAL_API_BASE",
         "UNSLOTH_API_KEY",

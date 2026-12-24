@@ -392,13 +392,16 @@ class LMStudioProvider(HttpProvider):
     def _kv_cache_matches(expected: tuple[str | None, str | None], *configs: Mapping[str, Any]) -> tuple[bool, bool]:
         """Reject observed mismatches; missing backend metadata stays unverified.
 
+        Mixed observed pairs are accepted when each side matches the expected
+        side; only the per-side comparison decides.
+
         Native REST and the LMS CLI do not document KV load inputs/echoes.
         Saved defaults cannot prove a loaded instance's actual configuration.
         """
         observed_sides: list[str | None] = []
         for index, side in enumerate(("k_cache", "v_cache")):
             observed = [config[side] for config in configs if side in config]
-            if any(value not in {"q4_0", "q8_0"} for value in observed):
+            if any(value == "invalid" for value in observed):
                 return False, False
             if len(set(observed)) > 1:
                 return False, False
@@ -406,8 +409,6 @@ class LMStudioProvider(HttpProvider):
             if value is not None and expected[index] is not None and value != expected[index]:
                 return False, False
             observed_sides.append(value)
-        if all(observed_sides) and observed_sides[0] != observed_sides[1]:
-            return False, False
         return True, all(observed_sides)
 
     @staticmethod
