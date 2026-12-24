@@ -179,11 +179,15 @@ class TestExtractCode:
         result = extract_code(text)
         assert "x = 1" in result
 
-    def test_extracts_last_block_when_multiple(self):
+    def test_extracts_first_block_when_multiple(self):
+        # Umkehr der frueheren "letzter gewinnt"-Regel: erster nichtleerer
+        # Block gewinnt (Upstream-Muster Inspect-Evals; Review-Befund B2:
+        # Modelle haengen oft eine korrigierte/zweite Variante oder
+        # Beispielnutzung an, der erste Block ist die Loesung).
         text = "```python\nfirst = 1\n```\nThen:\n```python\nsecond = 2\n```"
         result = extract_code(text)
-        assert "second = 2" in result
-        assert "first" not in result
+        assert "first = 1" in result
+        assert "second" not in result
 
     def test_extracts_structured_json(self):
         # Properly JSON-escaped string (json.dumps converts \n to \\n)
@@ -216,14 +220,39 @@ class TestExtractCodeProvenance:
         assert fence_count == 0
         assert fence_index is None
 
-    def test_fence_branch_last_wins_currently(self):
-        # Ist-Zustand ehrlich benennen: aktuell gewinnt der letzte Block.
+    def test_fence_branch_first_wins(self):
         text = "```python\nfirst = 1\n```\nThen:\n```python\nsecond = 2\n```"
         code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert code == "first = 1"
+        assert method == "fence_first"
+        assert fence_count == 2
+        assert fence_index == 0
+
+    def test_fence_branch_skips_empty_blocks(self):
+        text = "```python\n\n```\nThen:\n```python\nsecond = 2\n```"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
         assert code == "second = 2"
-        assert method == "fence_last"
+        assert method == "fence_first"
         assert fence_count == 2
         assert fence_index == 1
+
+    def test_fence_branch_all_empty_returns_empty(self):
+        text = "```python\n\n```\nThen:\n```python\n  \n```"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert code == ""
+        assert method == "fence_first"
+        assert fence_count == 2
+        assert fence_index is None
+
+    def test_first_fence_wins_def_plus_usage(self):
+        # Definition in Block 1, Benutzung in Block 2: Block 1 gewinnt
+        # (kein spaeterer Block wird angehaengt).
+        text = "```python\ndef f():\n    return 1\n```\n```python\nprint(f())\n```"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert "def f():" in code
+        assert "print(f())" not in code
+        assert method == "fence_first"
+        assert fence_index == 0
 
     def test_alt_fence_branch(self):
         # Inline fence without newline after the opening backticks: neither the
@@ -252,11 +281,13 @@ class TestExtractCodeProvenance:
         assert fence_count == 0
         assert fence_index is None
 
-    def test_ratio_branch(self):
+    def test_ratio_branch_removed(self):
+        # Verhaeltnis-Heuristik geloescht (I1): kein Bare-Treffer, keine
+        # Mitgliedschaftszaehlung mehr -> leer / none.
         text = "((x)) = ((1))"
         code, method, fence_count, fence_index = _extract_code_with_provenance(text)
-        assert code == text
-        assert method == "ratio"
+        assert code == ""
+        assert method == "none"
         assert fence_count == 0
         assert fence_index is None
 
@@ -296,9 +327,12 @@ class TestExtractCodeProvenance:
             "",
             "",
         )
-        assert result["extraction_method"] == "fence_last"
+        assert result["extraction_method"] == "fence_first"
         assert result["fence_count"] == 1
         assert result["fence_index"] == 0
+
+    def test_stop_tokens_do_not_cap_at_fence_close(self):
+        assert "\n```\n" not in cb.STOP_TOKENS_CODING
 
 
 # ======================================================================
@@ -399,6 +433,33 @@ class TestStripThinkingTokens:
         text = f"before {open_tag}\ninner thought\n<channel|> after"
         cleaned, count = strip_thinking_tokens(text)
         assert "inner thought" not in cleaned
+        assert count > 0
+
+    def test_strips_unclosed_think_before_fence(self):
+        text = "<think>still reasoning here\n```python\ndef f():\n    return 1\n```"
+        cleaned, count = strip_thinking_tokens(text)
+        assert "still reasoning" not in cleaned
+        assert "def f():" in cleaned
+        assert count > 0
+
+    def test_strips_unclosed_think_before_def_line(self):
+        text = "<think>thinking about it\ndef f():\n    return 1"
+        cleaned, count = strip_thinking_tokens(text)
+        assert "thinking about" not in cleaned
+        assert "def f():" in cleaned
+        assert count > 0
+
+    def test_strips_unclosed_think_without_code_returns_empty(self):
+        text = "<think>only reasoning, no answer follows"
+        cleaned, count = strip_thinking_tokens(text)
+        assert cleaned == ""
+        assert count > 0
+
+    def test_strips_unclosed_gemma_channel_before_fence(self):
+        text = "<|channel>thought\nreasoning without close\n```python\nx = 1\n```"
+        cleaned, count = strip_thinking_tokens(text)
+        assert "reasoning without close" not in cleaned
+        assert "x = 1" in cleaned
         assert count > 0
 
     def test_strips_gemma_channel_tags(self):

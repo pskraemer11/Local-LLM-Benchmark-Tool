@@ -228,15 +228,16 @@ class TestExtractCodeGraniteFallbacks:
         # Should still extract via regex even though structured failed
         assert "def foo" in result
 
-    def test_last_code_block_wins(self):
-        """When multiple code blocks are present, take the LAST one."""
+    def test_first_code_block_wins(self):
+        """First non-empty block wins (upstream Inspect-Evals pattern;
+        Review-Befund B2 — replaced the former last-block-wins rule)."""
         text = (
             "First:\n```python\nx = 1\n```\n"
             "Second:\n```python\ny = 2\n```"
         )
         result = extract_code(text)
-        assert "y = 2" in result
-        assert "x = 1" not in result
+        assert "x = 1" in result
+        assert "y = 2" not in result
 
 
 class TestTruthfulQATaskSwitch:

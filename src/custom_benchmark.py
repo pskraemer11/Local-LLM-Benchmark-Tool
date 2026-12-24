@@ -252,12 +252,13 @@ START_TIMEOUT = 30  # max seconds until first token
 FINISH_TIMEOUT = 25  # max seconds between tokens (stall detection)
 MAX_RETRIES = 3  # max retries on API errors
 RETRY_MULTIPLIER = 1.5  # Timeout-Multiplikator pro Retry
-# \n```\n (statt \n```) : "\n```" matcht die OEFFNUNG eines Markdown-Codeblocks
-# (Modelle wie deepseek-r1-distill-qwen-14b beginnen die Antwort mit "\n```python"),
-# schneidet die gesamte Antwort auf ~0 Tokens ab ("No code generated").
-# Mit folgendem Newline matcht der Stop nur das SCHLIESSEN des Blocks.
-# Siehe: Server-Experiment 01.08.2026 - DeepSeek-Verifikationslauf 0% trotz Prompt-Hardening.
-STOP_TOKENS_CODING = ["\n```\n", "\n# Task", "\n// ", "<|endoftext|>"]
+# The fence close ("\n```\n") is intentionally NOT a stop token anymore:
+# generation continues past the first block (models append explanations or
+# follow-up blocks), and extract_code picks the first non-empty block.
+# max_tokens caps the total length. (Previously the stop truncated the
+# answer at the first fence close; the opening-fence false match that
+# motivated the backslash-n-suffixed variant in 2026-08 is moot without the stop.)
+STOP_TOKENS_CODING = ["\n# Task", "\n// ", "[PROMPT_INJECTION]"]
 STOP_TOKENS_DEFAULT = ["<|endoftext|>"]
 
 BENCHMARKS = [
@@ -908,6 +909,40 @@ def _stream_chat_completion(
     return None, time.monotonic() - started, 0, 0, 0, 0, True, "timeout", "Absolute streaming deadline reached"
 
 
+def _strip_unclosed_thinking(text: str) -> tuple[str, list[str]]:
+    """Discard unclosed <think>/Gemma-channel sections left after closed-block removal.
+
+    For the earliest remaining open tag, everything up to the first code fence
+    or the first def/class/import/from line is treated as thinking; the rest is
+    kept. Without such a marker the remainder is discarded entirely (the
+    thinking_only path downstream then applies). Closed blocks are handled by
+    the caller; nested closed blocks keep the existing non-greedy semantics
+    (no depth tracking here). Returns (cleaned_text, discarded_contents) so the
+    caller can count the removed part in its token estimate.
+    """
+    discarded: list[str] = []
+    while True:
+        open_match: re.Match[str] | None = None
+        for pattern in (r"<think>", r"<\|channel>thought\n?"):
+            m = re.search(pattern, text)
+            if m is not None and (open_match is None or m.start() < open_match.start()):
+                open_match = m
+        if open_match is None:
+            return text, discarded
+        rest = text[open_match.end() :]
+        cut = len(rest)
+        fence = re.search(r"```", rest)
+        if fence is not None:
+            cut = min(cut, fence.start())
+        code_line = re.search(r"(?m)^[ \t]*(?:def |class |import |from )", rest)
+        if code_line is not None:
+            cut = min(cut, code_line.start())
+        discarded.append(rest[:cut])
+        text = text[: open_match.start()] + rest[cut:]
+        if cut >= len(rest):
+            return text, discarded
+
+
 def strip_thinking_tokens(text: str | None) -> tuple[str | None, int]:
     """Remove thinking sections from the response and estimate their token count.
 
@@ -936,8 +971,16 @@ def strip_thinking_tokens(text: str | None) -> tuple[str | None, int]:
     think_matches = re.findall(r"<think>(.*?)</think>", text, re.DOTALL)
 
     all_content = channel_matches + think_matches
+
+    cleaned = text
+    cleaned = re.sub(r"<\|channel>thought\n.*?<channel\|>", "", cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL)
+    # Unclosed opens (truncated thinking): discard up to the first fence/code line.
+    cleaned, unclosed_content = _strip_unclosed_thinking(cleaned)
+    all_content = all_content + unclosed_content
     if not all_content:
         return text, 0
+    cleaned = cleaned.strip()
 
     # Content-aware token estimation:
     # - word_count is the most accurate cheap approximation for English/Code
@@ -965,9 +1008,6 @@ def strip_thinking_tokens(text: str | None) -> tuple[str | None, int]:
     # ensure non-negative.
     estimated_tokens = max(0, min(estimated_tokens, char_count))
 
-    cleaned = text
-    cleaned = re.sub(r"<\|channel>thought\n.*?<channel\|>", "", cleaned, flags=re.DOTALL)
-    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL).strip()
     # If thinking tags consumed the entire response, warn
     if estimated_tokens > 0 and (not cleaned or len(cleaned) < 10):
         warn(
@@ -1270,14 +1310,13 @@ def classify_output(code: str, response: str, is_structured: bool, entry_point: 
 
 
 def _extract_code_with_provenance(text: str | None, is_structured: bool = False) -> tuple[str, str, int, int | None]:
-    """Extract code and record how it was obtained (no behavior change vs. extract_code).
+    """Extract code and record how it was obtained.
 
     Returns ``(code, method, fence_count, fence_index)`` where ``method`` is one of
-    ``json``/``fence_first``/``fence_last``/``alt_fence``/``def_capture``/``bare``/``ratio``/``none``
-    (``fence_first`` is only produced by the caller's secondary fallback in
-    ``_call_and_evaluate``, not here), ``fence_count`` is the number of blocks the winning
-    fence pattern matched, and ``fence_index`` is the chosen block's index (``None`` outside
-    the fence branches). Method names describe the current selection honestly (last fence wins).
+    ``json``/``fence_first``/``alt_fence``/``def_capture``/``bare``/``none``,
+    ``fence_count`` is the number of blocks the winning fence pattern matched,
+    and ``fence_index`` is the chosen block's index (first non-empty block;
+    ``None`` when no fence branch produced code or outside the fence branches).
     """
     if not text:
         return "", "none", 0, None
@@ -1297,7 +1336,12 @@ def _extract_code_with_provenance(text: str | None, is_structured: bool = False)
     pattern = r"```(?:python)?\s*\n(.*?)```"
     matches = [match.group(1) for match in re.finditer(pattern, text, re.DOTALL)]
     if matches:
-        return matches[-1].strip(), "fence_last", len(matches), len(matches) - 1
+        # First non-empty block wins (upstream Inspect-Evals pattern);
+        # an empty leading block must not shadow a later real one.
+        for idx, block in enumerate(matches):
+            if block.strip():
+                return block.strip(), "fence_first", len(matches), idx
+        return "", "fence_first", len(matches), None
     # Try alternative code-block delimiters (Granite sometimes uses
     # single backticks or no language tag)
     alt_patterns = [
@@ -1307,7 +1351,10 @@ def _extract_code_with_provenance(text: str | None, is_structured: bool = False)
     for alt in alt_patterns:
         m = [match.group(1) for match in re.finditer(alt, text, re.DOTALL)]
         if m:
-            return m[-1].strip(), "alt_fence", len(m), len(m) - 1
+            for idx, block in enumerate(m):
+                if block.strip():
+                    return block.strip(), "alt_fence", len(m), idx
+            return "", "alt_fence", len(m), None
     # No code blocks at all — try to extract Python from plain text
     lines = text.strip().split("\n")
     result = []
@@ -1340,10 +1387,6 @@ def _extract_code_with_provenance(text: str | None, is_structured: bool = False)
             code_lines.append(stripped.rstrip(","))
     if code_lines:
         return "\n".join(code_lines), "bare", 0, None
-    # Last-resort fallback: if the whole response looks like code
-    # (high ratio of `=` and `()`), return it as-is
-    if text and sum(c in text for c in "=():") > len(text) * 0.05:
-        return text.strip(), "ratio", 0, None
     return "", "none", 0, None
 
 
@@ -2363,20 +2406,6 @@ def _call_and_evaluate(
         )
     else:
         code, extraction_method, fence_count, fence_index = "", "none", 0, None
-    if not code and response:
-        m = re.search(r"```(?:python)?\s*\n(.*?)```", response, re.DOTALL)
-        if m:
-            code = m.group(1).strip()
-            # Secondary fallback takes the first fence — record it honestly.
-            extraction_method = "fence_first"
-            fence_count = len(re.findall(r"```(?:python)?\s*\n(.*?)```", response, re.DOTALL)) or 1
-            fence_index = 0
-        else:
-            code = "\n".join(line for line in response.strip().split("\n") if _is_bare_statement(line.strip()))
-            if code:
-                extraction_method = "bare"
-                fence_count = 0
-                fence_index = None
     struct = classify_output(code, response or "", is_structured, entry_point)
     score, detail = evaluate_code(code, entry_point, tests_field, reference_code, setup_code=setup_code)
     if err_type is None and err_detail:
