@@ -194,8 +194,8 @@ reads several sources, but each field has one defined authority:
 | Model identity and eligibility | Registry key plus exact local identity     | Match publisher/model/quant; report ambiguity instead of guessing.                   |
 | Main GGUF path and byte size   | Resolved main GGUF file on disk            | Use the main file stat; exclude `mmproj` and LMS aggregate size.                     |
 | Technical facts and limits     | GGUF header and filename                   | Read-only: architecture, quant, native context, `max_experts`.                       |
-| Tested runtime settings        | Active LMS config after a real test        | Propose context, offload, K/V cache, unified KV, experts; import explicitly.         |
-| MoE expert counts              | GGUF maximum plus tested LMS value         | Keep fixed `max_experts`; store selected runtime value as `experts`.                 |
+| Tested runtime settings        | Active LMS config after a real test        | Propose context, offload, K/V cache, unified KV; import explicitly.                  |
+| MoE expert counts              | GGUF header                                | Keep `max_experts`; `experts` = GGUF `expert_used_count` (sync-from-gguf).           |
 | Sampling values                | Official model card or documentation       | Import sourced categories only; leave missing or conflicting values unresolved.      |
 | Benchmark and prompt policy    | Registry plus blueprint/template files     | Registry holds policy; blueprint and Jinja files hold prompt content.                |
 | LMS prompt fields              | Project blueprint and templates            | Fill only missing `promptTemplate`; never import GUI prompt text.                    |
@@ -277,7 +277,7 @@ locate the matching JSON config and to cross-check the physical artifact. They
 are not copied into the runtime binding because llama.cpp does not need them.
 The JSON config path and its runtime values remain necessary for importing
 tested values such as sampling parameters, context length, UKV, K/V cache
-types, offload, experts, parallel sessions, and speculative decoding. When a
+types, offload, parallel sessions, and speculative decoding. When a
 logical config such as `qwen/qwen3.5-9b.json` and a file-specific config such as
 `lmstudio-community/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q6_K.gguf.json` coexist, the
 concrete GGUF filename plus its trailing package path are stronger evidence;
