@@ -1354,7 +1354,8 @@ def _extract_code_with_provenance(text: str | None, is_structured: bool = False)
             for idx, block in enumerate(m):
                 if block.strip():
                     return block.strip(), "alt_fence", len(m), idx
-            return "", "alt_fence", len(m), None
+            # All alt-fence blocks empty: fall through to the collectors
+            # below instead of returning "" (bare/def lines may still follow).
     # No code blocks at all — try to extract Python from plain text
     lines = text.strip().split("\n")
     result = []
@@ -1375,7 +1376,7 @@ def _extract_code_with_provenance(text: str | None, is_structured: bool = False)
             result.append(line)
             if stripped:
                 open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(line)))
-        elif is_started and _is_bare_statement(stripped):
+        elif is_started and (_is_bare_statement(stripped) or _is_block_header(stripped)):
             # continue capturing non-indented code lines (else/elif/except/for/if etc.)
             result.append(line)
             open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(stripped)))
