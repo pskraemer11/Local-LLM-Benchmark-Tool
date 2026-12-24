@@ -105,7 +105,6 @@ def _fork_inventory(monkeypatch, tmp_path, *, publisher="llmsforall", file_type=
     monkeypatch.setattr(rt, "REGISTRY_PATH", registry_path)
     monkeypatch.setattr(rt, "MODELS_CACHE", models_root)
     monkeypatch.setattr(rt, "_gguf_roots", lambda: [models_root])
-    monkeypatch.setattr(rt, "_read_lms_loaded_models", lambda: None)
     config_root = tmp_path / "configs"
     monkeypatch.setattr(rt, "CONFIG_ROOT", config_root)
     config_path = config_root / artifact.relative_to(models_root).with_suffix(".gguf.json")

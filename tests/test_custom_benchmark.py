@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import custom_benchmark as cb
 from custom_benchmark import (
+    _extract_code_with_provenance,
     _extract_reasoning_delta,
     _is_bare_statement,
     _patch_matplotlib_compat,
@@ -33,6 +34,7 @@ from custom_benchmark import (
 # ======================================================================
 # Monitor / nvidia-ml-py binding
 # ======================================================================
+
 
 class TestMonitorNvmlBinding:
     def test_reads_gpu_metrics_through_nvidia_ml_py_binding(self, monkeypatch):
@@ -65,6 +67,7 @@ class TestLmStudioGptOssReasoningFields:
 # ======================================================================
 # Pure utilities
 # ======================================================================
+
 
 class TestIsBareStatement:
     def test_short_line_is_not_statement(self):
@@ -145,6 +148,7 @@ class TestPatchMatplotlibCompat:
         import inspect as _i
 
         import custom_benchmark as cb
+
         _i.getsource(cb._patch_matplotlib_compat)
         # Just verify it exists and doesn't crash on simple code
         result = _patch_matplotlib_compat("x = 1")
@@ -159,6 +163,7 @@ class TestPatchMatplotlibCompat:
 # ======================================================================
 # extract_code (Granite/Markdown/JSON/Bare)
 # ======================================================================
+
 
 class TestExtractCode:
     def test_returns_empty_for_none(self):
@@ -178,11 +183,15 @@ class TestExtractCode:
         result = extract_code(text)
         assert "x = 1" in result
 
-    def test_extracts_last_block_when_multiple(self):
+    def test_extracts_first_block_when_multiple(self):
+        # Umkehr der frueheren "letzter gewinnt"-Regel: erster nichtleerer
+        # Block gewinnt (Upstream-Muster Inspect-Evals; Review-Befund B2:
+        # Modelle haengen oft eine korrigierte/zweite Variante oder
+        # Beispielnutzung an, der erste Block ist die Loesung).
         text = "```python\nfirst = 1\n```\nThen:\n```python\nsecond = 2\n```"
         result = extract_code(text)
-        assert "second = 2" in result
-        assert "first" not in result
+        assert "first = 1" in result
+        assert "second" not in result
 
     def test_extracts_structured_json(self):
         # Properly JSON-escaped string (json.dumps converts \n to \\n)
@@ -204,9 +213,232 @@ class TestExtractCode:
         assert "x = 1" in result
 
 
+class TestExtractCodeProvenance:
+    """Extraction provenance (Commit 1): method/fence_count/fence_index per branch."""
+
+    def test_json_branch(self):
+        text = json.dumps({"code": "def foo():\n    return 42"})
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text, is_structured=True)
+        assert "def foo():" in code
+        assert method == "json"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_fence_branch_first_wins(self):
+        text = "```python\nfirst = 1\n```\nThen:\n```python\nsecond = 2\n```"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert code == "first = 1"
+        assert method == "fence_first"
+        assert fence_count == 2
+        assert fence_index == 0
+
+    def test_fence_branch_skips_empty_blocks(self):
+        text = "```python\n\n```\nThen:\n```python\nsecond = 2\n```"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert code == "second = 2"
+        assert method == "fence_first"
+        assert fence_count == 2
+        assert fence_index == 1
+
+    def test_fence_branch_all_empty_returns_empty(self):
+        text = "```python\n\n```\nThen:\n```python\n  \n```"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert code == ""
+        assert method == "fence_first"
+        assert fence_count == 2
+        assert fence_index is None
+
+    def test_first_fence_wins_def_plus_usage(self):
+        # Definition in Block 1, Benutzung in Block 2: Block 1 gewinnt
+        # (kein spaeterer Block wird angehaengt).
+        text = "```python\ndef f():\n    return 1\n```\n```python\nprint(f())\n```"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert "def f():" in code
+        assert "print(f())" not in code
+        assert method == "fence_first"
+        assert fence_index == 0
+
+    def test_alt_fence_branch(self):
+        # Inline fence without newline after the opening backticks: neither the
+        # standard pattern nor alt pattern 1 (both require \n) matches; only the
+        # generic 3+-backtick alt pattern does. (A ````python fence would be
+        # caught by the standard pattern starting at the second backtick.)
+        text = "Here: ```python def foo(): return 1``` done"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert "def foo" in code
+        assert method == "alt_fence"
+        assert fence_count == 1
+        assert fence_index == 0
+
+    def test_def_capture_branch(self):
+        text = "def hello():\n    return 1\necho"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert "def hello():" in code
+        assert method == "def_capture"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_def_capture_keeps_try_except_else_bodies(self):
+        # Column-0 try/else/finally headers must not be dropped by the
+        # resume logic (their indented bodies stay attached to them).
+        text = "import numpy as np\ntry:\n    y = int(x)\nexcept ValueError:\n    y = 0\nprint(y)"
+        code, method, _, _ = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "try:" in code
+        assert "y = int(x)" in code
+        assert "except ValueError:" in code
+        assert "y = 0" in code
+        compile(code, "<extracted>", "exec")
+
+    def test_def_capture_skips_for_prose_line(self):
+        # `for example, ...` is prose, not a for-loop header: the resume
+        # logic must skip it (only try/else/finally/except headers resume).
+        text = "import numpy as np\nfor example, the array is created below:\ndef f(x):\n    return x"
+        code, method, _, _ = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "for example" not in code
+        assert "def f(x):" in code
+        compile(code, "<extracted>", "exec")
+
+    def test_empty_alt_fence_falls_through_to_bare_capture(self):
+        text = "```python3\n\n```\nprint(1)"
+        code, method, _, _ = _extract_code_with_provenance(text)
+        assert "print(1)" in code
+        assert method == "bare"
+
+    def test_bare_branch(self):
+        code, method, fence_count, fence_index = _extract_code_with_provenance("x = 1\ny = 2")
+        assert "x = 1" in code
+        assert method == "bare"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_ratio_branch_removed(self):
+        # Verhaeltnis-Heuristik geloescht (I1): kein Bare-Treffer, keine
+        # Mitgliedschaftszaehlung mehr -> leer / none.
+        text = "((x)) = ((1))"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert code == ""
+        assert method == "none"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_none_branch(self):
+        code, method, fence_count, fence_index = _extract_code_with_provenance(
+            "Some natural language explanation with no code."
+        )
+        assert code == ""
+        assert method == "none"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_public_extract_code_signature_unchanged(self):
+        import inspect
+
+        sig = inspect.signature(extract_code)
+        assert list(sig.parameters) == ["text", "is_structured"]
+        assert sig.parameters["is_structured"].default is False
+
+    def test_provenance_code_matches_public_extract_code(self):
+        text = "```python\ndef hello():\n    return 1\n```"
+        code, _method, _count, _index = _extract_code_with_provenance(text)
+        assert code == extract_code(text)
+
+    def test_call_and_evaluate_records_provenance_fields(self, mocker):
+        mocker.patch.object(
+            cb,
+            "generate_answer",
+            return_value=("```python\ndef f():\n    return 1\n```", 0.1, 1, 2, 1.0, 0, False, None, None),
+        )
+        mocker.patch.object(cb, "get_provider_name", return_value="lmstudio")
+        mocker.patch.object(cb, "_can_use_structured_output", return_value=False)
+        result = cb._call_and_evaluate(
+            "complete this task",
+            {"temperature": 0.2, "top_p": 1.0, "max_tokens": 8192},
+            "example/unknown",
+            "f",
+            [],
+            "",
+            "",
+        )
+        assert result["extraction_method"] == "fence_first"
+        assert result["fence_count"] == 1
+        assert result["fence_index"] == 0
+
+    def test_stop_tokens_do_not_cap_at_fence_close(self):
+        assert "\n```\n" not in cb.STOP_TOKENS_CODING
+
+    def test_def_capture_resumes_after_prose_between_import_and_def(self):
+        # B3: Prosa zwischen import und def darf die Erfassung nicht abbrechen.
+        text = "import numpy as np\nHere is the explanation of the approach:\ndef f(x):\n    return x + 1"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "import numpy as np" in code
+        assert "def f(x):" in code
+        assert "return x + 1" in code
+        assert "Here is the explanation" not in code
+
+    def test_def_capture_resumes_after_prose_before_assignment(self):
+        # B3: Prosa zwischen def-Block und nachfolgender Zuweisung ueberspringen.
+        text = "def f(x):\n    return x\nThen compute the result:\ny = f(3)"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "def f(x):" in code
+        assert "y = f(3)" in code
+        assert "Then compute" not in code
+
+    def test_indented_def_after_prose_is_captured(self):
+        text = "Here is the solution:\n    def f():\n        return 1"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "def f():" in code
+        assert "return 1" in code
+
+    def test_bare_for_requires_in_clause(self):
+        # B4: "for example, ..." ist Prosa, kein for-Header.
+        assert _is_bare_statement("for example, b is the result") is False
+        assert _is_bare_statement("for i in range(3):") is True
+        assert _is_bare_statement("for key, val in items:") is True
+
+    def test_bare_print_requires_complete_call(self):
+        # B4: Prosa nach der schliessenden Klammer disqualifiziert den Call.
+        assert _is_bare_statement("print(b) shows the value") is False
+        assert _is_bare_statement("print(b)") is True
+        assert _is_bare_statement("print(b);") is True
+        assert _is_bare_statement("print(b)  # show it") is True
+
+    def test_bare_multiline_call_opening_line(self):
+        assert _is_bare_statement("plt.plot([1, 2,") is True
+
+    def test_bare_multiline_literal_collected(self):
+        # B4: Fortsetzungszeilen einer offenen Klammer werden mitgenommen.
+        text = "result = np.asarray([1, 2,\n                     3, 4])\nprint(result)"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "bare"
+        assert "np.asarray([1, 2," in code
+        assert "3, 4])" in code
+        assert "print(result)" in code
+
+    def test_bare_multiline_call_collected(self):
+        text = "plt.plot([1,\n         2])\nplt.show()"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "bare"
+        assert "plt.plot([1," in code
+        assert "2])" in code
+        assert "plt.show()" in code
+
+    def test_bare_prose_for_example_not_harvested(self):
+        text = "for example, b is the answer.\nfor i in items:\n    print(i)"
+        code = extract_code(text)
+        assert "for example" not in code
+        assert "for i in items:" in code
+        assert "print(i)" in code
+
+
 # ======================================================================
 # classify_output (Struktur-Gate / Structured-Output-Fidelity)
 # ======================================================================
+
 
 class TestClassifyOutput:
     def test_empty_response(self):
@@ -278,6 +510,7 @@ class TestClassifyOutput:
 # strip_thinking_tokens
 # ======================================================================
 
+
 class TestStripThinkingTokens:
     def test_returns_text_unchanged_when_no_thinking(self):
         text = "def hello(): return 1"
@@ -304,6 +537,33 @@ class TestStripThinkingTokens:
         assert "inner thought" not in cleaned
         assert count > 0
 
+    def test_strips_unclosed_think_before_fence(self):
+        text = "<think>still reasoning here\n```python\ndef f():\n    return 1\n```"
+        cleaned, count = strip_thinking_tokens(text)
+        assert "still reasoning" not in cleaned
+        assert "def f():" in cleaned
+        assert count > 0
+
+    def test_strips_unclosed_think_before_def_line(self):
+        text = "<think>thinking about it\ndef f():\n    return 1"
+        cleaned, count = strip_thinking_tokens(text)
+        assert "thinking about" not in cleaned
+        assert "def f():" in cleaned
+        assert count > 0
+
+    def test_strips_unclosed_think_without_code_returns_empty(self):
+        text = "<think>only reasoning, no answer follows"
+        cleaned, count = strip_thinking_tokens(text)
+        assert cleaned == ""
+        assert count > 0
+
+    def test_strips_unclosed_gemma_channel_before_fence(self):
+        text = "<|channel>thought\nreasoning without close\n```python\nx = 1\n```"
+        cleaned, count = strip_thinking_tokens(text)
+        assert "reasoning without close" not in cleaned
+        assert "x = 1" in cleaned
+        assert count > 0
+
     def test_strips_gemma_channel_tags(self):
         text = "before <|channel>thought\nmy thinking\n<channel|> after"
         cleaned, count = strip_thinking_tokens(text)
@@ -319,6 +579,7 @@ class TestStripThinkingTokens:
 # ======================================================================
 # parse_tests_field
 # ======================================================================
+
 
 class TestParseTestsField:
     def test_list_returned_as_is(self):
@@ -350,6 +611,7 @@ class TestParseTestsField:
 # ======================================================================
 # parse_selection
 # ======================================================================
+
 
 class TestParseSelection:
     def test_empty_returns_none(self):
@@ -395,6 +657,7 @@ class TestParseSelection:
 # get_task_type
 # ======================================================================
 
+
 class TestGetTaskType:
     def test_data_science(self):
         assert get_task_type("data_science.jsonl") == "data_science"
@@ -409,6 +672,7 @@ class TestGetTaskType:
 # ======================================================================
 # load_jsonl
 # ======================================================================
+
 
 class TestLoadJsonl:
     def test_loads_simple(self, tmp_path):
@@ -438,6 +702,7 @@ class TestLoadJsonl:
 # ======================================================================
 # parse_resource_avgs
 # ======================================================================
+
 
 class TestParseResourceAvgs:
     def test_empty_returns_all_none(self):
@@ -478,6 +743,7 @@ class TestParseResourceAvgs:
 # subsample_tasks
 # ======================================================================
 
+
 class TestSubsampleTasks:
     def test_empty_returns_empty(self):
         assert subsample_tasks([], "data_science", 5) == []
@@ -497,9 +763,7 @@ class TestSubsampleTasks:
 
     def test_grouped_subsample(self):
         # Two groups, sample_size=4 → 2 per group
-        tasks = [
-            {"id": f"a{i}", "_group": "g1"} for i in range(5)
-        ] + [
+        tasks = [{"id": f"a{i}", "_group": "g1"} for i in range(5)] + [
             {"id": f"b{i}", "_group": "g2"} for i in range(5)
         ]
         result = subsample_tasks(tasks, "data_science", 4)
@@ -528,6 +792,7 @@ class TestSubsampleTasks:
 # evaluate_code (covers paths via mocked _run_sandbox)
 # ======================================================================
 
+
 class TestEvaluateCode:
     @pytest.mark.parametrize(
         ("generated", "reference", "setup", "expected_score"),
@@ -554,20 +819,75 @@ class TestEvaluateCode:
             ("answer[5000] = -1", "answer[5000] = -1", "import numpy as np\nanswer = np.arange(10000)", 1.0),
             ("answer[5000] = -2", "answer[5000] = -1", "import numpy as np\nanswer = np.arange(10000)", 0.0),
             ("answer = [np.arange(10000)]", "answer = [np.arange(10000)]", "import numpy as np", 1.0),
-            ("answer = [np.arange(10000)]\nanswer[0][5000] = -1", "answer = [np.arange(10000)]", "import numpy as np", 0.0),
-            ("answer = pd.DataFrame({'x': range(10000)})", "answer = pd.DataFrame({'x': range(10000)})", "import pandas as pd", 1.0),
-            ("answer = pd.DataFrame({'x': range(10000)})\nanswer.iloc[5000, 0] = -1", "answer = pd.DataFrame({'x': range(10000)})", "import pandas as pd", 0.0),
-            ("answer.iloc[5000, 0] = -1", "answer.iloc[5000, 0] = -1", "import pandas as pd\nanswer = pd.DataFrame({'x': range(10000)})", 1.0),
-            ("answer.iloc[5000, 0] = -2", "answer.iloc[5000, 0] = -1", "import pandas as pd\nanswer = pd.DataFrame({'x': range(10000)})", 0.0),
+            (
+                "answer = [np.arange(10000)]\nanswer[0][5000] = -1",
+                "answer = [np.arange(10000)]",
+                "import numpy as np",
+                0.0,
+            ),
+            (
+                "answer = pd.DataFrame({'x': range(10000)})",
+                "answer = pd.DataFrame({'x': range(10000)})",
+                "import pandas as pd",
+                1.0,
+            ),
+            (
+                "answer = pd.DataFrame({'x': range(10000)})\nanswer.iloc[5000, 0] = -1",
+                "answer = pd.DataFrame({'x': range(10000)})",
+                "import pandas as pd",
+                0.0,
+            ),
+            (
+                "answer.iloc[5000, 0] = -1",
+                "answer.iloc[5000, 0] = -1",
+                "import pandas as pd\nanswer = pd.DataFrame({'x': range(10000)})",
+                1.0,
+            ),
+            (
+                "answer.iloc[5000, 0] = -2",
+                "answer.iloc[5000, 0] = -1",
+                "import pandas as pd\nanswer = pd.DataFrame({'x': range(10000)})",
+                0.0,
+            ),
             ("answer = pd.Series(range(10000))", "answer = pd.Series(range(10000))", "import pandas as pd", 1.0),
-            ("answer = pd.Series(range(10000))\nanswer.iloc[5000] = -1", "answer = pd.Series(range(10000))", "import pandas as pd", 0.0),
+            (
+                "answer = pd.Series(range(10000))\nanswer.iloc[5000] = -1",
+                "answer = pd.Series(range(10000))",
+                "import pandas as pd",
+                0.0,
+            ),
             ("answer = pd.Index(range(10000))", "answer = pd.Index(range(10000))", "import pandas as pd", 1.0),
-            ("answer = pd.Index([i if i != 5000 else -1 for i in range(10000)])", "answer = pd.Index(range(10000))", "import pandas as pd", 0.0),
-            ("answer = np.array([{'data': np.arange(10000)}], dtype=object)", "answer = np.array([{'data': np.arange(10000)}], dtype=object)", "import numpy as np", 1.0),
-            ("answer = np.array([{'data': np.arange(10000)}], dtype=object)\nanswer[0]['data'][5000] = -1", "answer = np.array([{'data': np.arange(10000)}], dtype=object)", "import numpy as np", 0.0),
+            (
+                "answer = pd.Index([i if i != 5000 else -1 for i in range(10000)])",
+                "answer = pd.Index(range(10000))",
+                "import pandas as pd",
+                0.0,
+            ),
+            (
+                "answer = np.array([{'data': np.arange(10000)}], dtype=object)",
+                "answer = np.array([{'data': np.arange(10000)}], dtype=object)",
+                "import numpy as np",
+                1.0,
+            ),
+            (
+                "answer = np.array([{'data': np.arange(10000)}], dtype=object)\nanswer[0]['data'][5000] = -1",
+                "answer = np.array([{'data': np.arange(10000)}], dtype=object)",
+                "import numpy as np",
+                0.0,
+            ),
             ("answer = np.arange(10000, dtype=np.float64)", "answer = np.arange(10000)", "import numpy as np", 0.0),
-            ("answer = pd.DataFrame({'y': range(10000)})", "answer = pd.DataFrame({'x': range(10000)})", "import pandas as pd", 0.0),
-            ("answer = pd.Series(range(10000))\nanswer.index = range(1, 10001)", "answer = pd.Series(range(10000))", "import pandas as pd", 0.0),
+            (
+                "answer = pd.DataFrame({'y': range(10000)})",
+                "answer = pd.DataFrame({'x': range(10000)})",
+                "import pandas as pd",
+                0.0,
+            ),
+            (
+                "answer = pd.Series(range(10000))\nanswer.index = range(1, 10001)",
+                "answer = pd.Series(range(10000))",
+                "import pandas as pd",
+                0.0,
+            ),
         ],
     )
     def test_namespace_compares_outputs_in_real_sandbox(self, generated, reference, setup, expected_score):
@@ -583,9 +903,24 @@ class TestEvaluateCode:
             ("answer = 1", "raise ValueError('bad reference')", "initial = 0", "Reference error:"),
             ("raise ValueError('bad candidate')", "answer = 1", "initial = 0", "Code error:"),
             ("answer = 1", "pass", "initial = 0", "Namespace: no comparable reference outputs"),
-            ("answer = []\nanswer.append(answer)", "answer = []\nanswer.append(answer)", "initial = 0", "Reference error: complete namespace hashes are missing"),
-            ("answer = object()", "answer = object()", "initial = 0", "Reference error: complete namespace hashes are missing"),
-            ("answer = np.ma.array([1, 2], mask=[False, True])", "answer = np.ma.array([1, 2], mask=[True, False])", "import numpy as np", "Reference error: complete namespace hashes are missing"),
+            (
+                "answer = []\nanswer.append(answer)",
+                "answer = []\nanswer.append(answer)",
+                "initial = 0",
+                "Reference error: complete namespace hashes are missing",
+            ),
+            (
+                "answer = object()",
+                "answer = object()",
+                "initial = 0",
+                "Reference error: complete namespace hashes are missing",
+            ),
+            (
+                "answer = np.ma.array([1, 2], mask=[False, True])",
+                "answer = np.ma.array([1, 2], mask=[True, False])",
+                "import numpy as np",
+                "Reference error: complete namespace hashes are missing",
+            ),
         ],
     )
     def test_namespace_does_not_pass_without_valid_reference(self, generated, reference, setup, expected_error):
@@ -608,9 +943,8 @@ class TestEvaluateCode:
     @patch.object(cb, "_run_sandbox")
     def test_direct_tests_passing(self, mock_sandbox):
         mock_sandbox.return_value = {"ok": True, "error": None, "passed": 2, "total": 3}
-        score, msg = evaluate_code("def f(): return 1", "f",
-                                   ["assert f() == 1", "assert True", "assert False"])
-        assert score == pytest.approx(2/3)
+        score, msg = evaluate_code("def f(): return 1", "f", ["assert f() == 1", "assert True", "assert False"])
+        assert score == pytest.approx(2 / 3)
         assert "2/3" in msg
 
     @patch.object(cb, "_run_sandbox")
@@ -639,6 +973,7 @@ class TestEvaluateCode:
 # ======================================================================
 # exec_sandboxed
 # ======================================================================
+
 
 class TestExecSandboxed:
     @patch.object(cb, "_run_sandbox")
@@ -669,15 +1004,14 @@ class TestExecSandboxed:
 # collect_system_metrics
 # ======================================================================
 
+
 class TestCollectSystemMetrics:
     @patch.object(cb, "subprocess")
     @patch("psutil.cpu_percent", return_value=42.0)
     @patch("psutil.virtual_memory")
     def test_returns_cpu_and_ram(self, mock_vm, mock_cpu, mock_subprocess):
         mock_vm.return_value = MagicMock(percent=50.0, used=8 * 1024**3, total=16 * 1024**3)
-        mock_subprocess.run.return_value = MagicMock(
-            returncode=1, stdout="", stderr=""
-        )
+        mock_subprocess.run.return_value = MagicMock(returncode=1, stdout="", stderr="")
         metrics = collect_system_metrics()
         assert metrics["cpu_percent"] == 42.0
         assert metrics["ram_percent"] == 50.0
@@ -706,11 +1040,21 @@ class TestCollectSystemMetrics:
 # _resolve_models (tolerantes Key-Matching, REAP-/Mischquant-Keys)
 # ======================================================================
 
+
 class _Args:
-    def __init__(self, model_key=None, api_model=None, sample_size=10,
-                 benchmark="DS1000", non_interactive=True, qwen_prompt=False,
-                 thinking=False, no_structured_output=False,
-                 keep_response=False, seed=2026) -> None:
+    def __init__(
+        self,
+        model_key=None,
+        api_model=None,
+        sample_size=10,
+        benchmark="DS1000",
+        non_interactive=True,
+        qwen_prompt=False,
+        thinking=False,
+        no_structured_output=False,
+        keep_response=False,
+        seed=2026,
+    ) -> None:
         self.model_key = model_key
         self.api_model = api_model
         self.sample_size = sample_size
@@ -725,10 +1069,16 @@ class _Args:
 
 def _fake_model(key, display=None) -> dict[str, Any]:
     return {
-        "key": key, "model_identifier": key,
-        "display": display or key, "variant": key,
-        "quant": "", "variants": [], "identifier": "",
-        "params": "", "publisher": "", "vram_gb": "",
+        "key": key,
+        "model_identifier": key,
+        "display": display or key,
+        "variant": key,
+        "quant": "",
+        "variants": [],
+        "identifier": "",
+        "params": "",
+        "publisher": "",
+        "vram_gb": "",
         "modelKey": key,
     }
 
@@ -767,7 +1117,6 @@ class TestResolveModels:
         args = _Args(model_key="lfm2.5-8b-a1b")
         with pytest.raises(SystemExit):
             cb._resolve_models(args)
-
 
     @patch.object(cb, "get_available_models")
     def test_explicit_quant_never_falls_back_to_other_variant(self, mock_get):
@@ -854,11 +1203,14 @@ class TestModelSupportsReasoning:
     @pytest.fixture(autouse=True)
     def _reasoning_registry(self, monkeypatch) -> None:
         # Exercise the real resolver without relying on a private local catalog.
-        monkeypatch.setattr("model_registry.load_registry", lambda: {
-            "techhermit/gemma-4-26b-a4b-it-reap126@iq4_nl": {"reasoning": "thinking"},
-            "lmstudio-community/qwen2.5-coder-14b-instruct@q4_k_m": {"reasoning": "instruct"},
-            "unsloth/phi-4@q5_k_m": {"reasoning": "thinking"},
-        })
+        monkeypatch.setattr(
+            "model_registry.load_registry",
+            lambda: {
+                "techhermit/gemma-4-26b-a4b-it-reap126@iq4_nl": {"reasoning": "thinking"},
+                "lmstudio-community/qwen2.5-coder-14b-instruct@q4_k_m": {"reasoning": "instruct"},
+                "unsloth/phi-4@q5_k_m": {"reasoning": "thinking"},
+            },
+        )
 
     def test_quantless_lms_key_resolves_reap_registry_entry(self):
         # REAP-Fall: LMS modelKey ohne Quant muss auf den vorhandenen
@@ -866,8 +1218,7 @@ class TestModelSupportsReasoning:
         assert cb._model_supports_reasoning("gemma-4-26b-a4b-it-reap126") is True
 
     def test_full_registry_key_with_quant(self):
-        assert cb._model_supports_reasoning(
-            "techhermit/gemma-4-26b-a4b-it-reap126@iq4_nl") is True
+        assert cb._model_supports_reasoning("techhermit/gemma-4-26b-a4b-it-reap126@iq4_nl") is True
 
     def test_instruct_model_returns_false(self):
         assert cb._model_supports_reasoning("qwen2-5-coder-14b-instruct") is False

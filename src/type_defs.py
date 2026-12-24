@@ -98,6 +98,9 @@ class TaskResult(TypedDict):
     tokens_out: int
     tokens_per_sec: float
     thinking_tokens: int
+    extraction_method: NotRequired[str]
+    fence_count: NotRequired[int]
+    fence_index: NotRequired[int | None]
     truncated: NotRequired[bool]
     error_type: NotRequired[str | None]
     error_detail: NotRequired[str | None]

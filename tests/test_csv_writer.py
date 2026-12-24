@@ -195,6 +195,20 @@ class TestWritePerTaskCSV:
         for col in TASK_FIELDS:
             assert col in rows[0], f"Missing column: {col}"
 
+    def test_writes_extraction_provenance_columns(self, tmp_results_dir):
+        path = write_per_task_csv(
+            [_make_task_result(extraction_method="fence_first", fence_count=2, fence_index=0)],
+            benchmark_name="DS1000",
+            model_display="test-model",
+            model_key="test@q4_k_m",
+            base_dir=tmp_results_dir,
+        )
+        with open(path, encoding="utf-8") as f:
+            row = next(iter(csv.DictReader(f, delimiter=";")))
+        assert row["extraction_method"] == "fence_first"
+        assert row["fence_count"] == "2"
+        assert row["fence_index"] == "0"
+
     def test_writes_one_row_per_task(self, tmp_results_dir):
         results = [_make_task_result(task_index=i, score=0.5 + 0.1 * i) for i in range(5)]
         path = write_per_task_csv(

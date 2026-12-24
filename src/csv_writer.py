@@ -110,6 +110,11 @@ TASK_FIELDS = [
     "entry_point_found",
     "extracted_code",
     "response",
+    # Extraction provenance (additive, appended at the end so existing
+    # DictReader-based consumers in consolidate_results.py are unaffected).
+    "extraction_method",
+    "fence_count",
+    "fence_index",
 ]
 
 # Aggregated model summary (one entry per benchmark)
@@ -289,6 +294,9 @@ def write_per_task_csv(results: list[dict[str, Any]], benchmark_name: str, model
             "entry_point_found": str(r.get("entry_point_found")) if r.get("entry_point_found") is not None else "",
             "extracted_code": extracted_code,
             "response": response,
+            "extraction_method": r.get("extraction_method", ""),
+            "fence_count": r.get("fence_count", ""),
+            "fence_index": r.get("fence_index", ""),
         })
     _write_csv(path, TASK_FIELDS, rows)
     print(f"[INFO] Task results: {path}")

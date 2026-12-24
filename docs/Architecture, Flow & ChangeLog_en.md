@@ -194,8 +194,8 @@ reads several sources, but each field has one defined authority:
 | Model identity and eligibility | Registry key plus exact local identity     | Match publisher/model/quant; report ambiguity instead of guessing.                   |
 | Main GGUF path and byte size   | Resolved main GGUF file on disk            | Use the main file stat; exclude `mmproj` and LMS aggregate size.                     |
 | Technical facts and limits     | GGUF header and filename                   | Read-only: architecture, quant, native context, `max_experts`.                       |
-| Tested runtime settings        | Active LMS config after a real test        | Propose context, offload, K/V cache, unified KV, experts; import explicitly.         |
-| MoE expert counts              | GGUF maximum plus tested LMS value         | Keep fixed `max_experts`; store selected runtime value as `experts`.                 |
+| Tested runtime settings        | Active LMS config after a real test        | Propose context, offload, K/V cache, unified KV; import explicitly.                  |
+| MoE expert counts              | GGUF header                                | Keep `max_experts`; `experts` = GGUF `expert_used_count` (sync-from-gguf).           |
 | Sampling values                | Official model card or documentation       | Import sourced categories only; leave missing or conflicting values unresolved.      |
 | Benchmark and prompt policy    | Registry plus blueprint/template files     | Registry holds policy; blueprint and Jinja files hold prompt content.                |
 | LMS prompt fields              | Project blueprint and templates            | Fill only missing `promptTemplate`; never import GUI prompt text.                    |
@@ -277,7 +277,7 @@ locate the matching JSON config and to cross-check the physical artifact. They
 are not copied into the runtime binding because llama.cpp does not need them.
 The JSON config path and its runtime values remain necessary for importing
 tested values such as sampling parameters, context length, UKV, K/V cache
-types, offload, experts, parallel sessions, and speculative decoding. When a
+types, offload, parallel sessions, and speculative decoding. When a
 logical config such as `qwen/qwen3.5-9b.json` and a file-specific config such as
 `lmstudio-community/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q6_K.gguf.json` coexist, the
 concrete GGUF filename plus its trailing package path are stronger evidence;
@@ -708,16 +708,19 @@ because validation still checks their Registry identities. The broader
 `--write` mode imports all supported config-derived fields and must therefore
 be selected deliberately.
 
-For MoE runtime tuning, use the focused import:
+For MoE models, Registry.experts is not imported from LM Studio configs.
+It comes from the GGUF header (`expert_used_count`) via `sync-from-gguf`:
 
 ~~~text
-py -3.12 src\registry_tool.py sync-from-configs --write-experts
+py -3.12 src\registry_tool.py sync-from-gguf
 ~~~
 
-This imports the live-tested LM Studio load field llm.load.numExperts into
-Registry.experts. It is distinct from max_experts, the immutable GGUF
-architectural maximum. LM Studio receives the runtime value as num_experts;
-direct llama.cpp receives the architecture-specific
+`--write-experts` on `sync-from-configs` is retained for CLI compatibility
+but is ineffective: it prints an honest no-op notice, neither enables write
+mode nor imports anything, and config comparison no longer proposes
+`experts` from LM Studio configs. experts is distinct from max_experts, the
+immutable GGUF architectural maximum. LM Studio receives the runtime value
+as num_experts; direct llama.cpp receives the architecture-specific
 --override-kv <architecture>.expert_used_count=int:<N> override.
 
 #### pipeline sync
@@ -811,7 +814,7 @@ commands remain useful for focused repairs:
 | fill-quant              | Fill missing quantization from GGUF names                                                                                                    | No                   |
 | fill-arch               | Read architecture values from GGUF headers                                                                                                   | No                   |
 | fill-reasoning          | Detect reasoning from GGUF templates                                                                                                         | No                   |
-| sync-from-configs       | Report drift; --write-context imports only context; --write-experts imports tested MoE runtime experts; --write imports all supported fields | No by default        |
+| sync-from-configs       | Report drift; --write-context imports only context; --write-experts no-op (experts are GGUF-owned); --write imports all supported fields     | No by default        |
 | sync-templates          | Copy missing prompt templates into configs; also run by pipeline full                                                                        | Yes                  |
 | sync-template-from-gguf | Explicitly copy an embedded GGUF template into one config                                                                                    | Yes                  |
 | patch-reasoning-effort  | Explicit GLM runtime-config patch                                                                                                            | Yes                  |

@@ -252,12 +252,13 @@ START_TIMEOUT = 30  # max seconds until first token
 FINISH_TIMEOUT = 25  # max seconds between tokens (stall detection)
 MAX_RETRIES = 3  # max retries on API errors
 RETRY_MULTIPLIER = 1.5  # Timeout-Multiplikator pro Retry
-# \n```\n (statt \n```) : "\n```" matcht die OEFFNUNG eines Markdown-Codeblocks
-# (Modelle wie deepseek-r1-distill-qwen-14b beginnen die Antwort mit "\n```python"),
-# schneidet die gesamte Antwort auf ~0 Tokens ab ("No code generated").
-# Mit folgendem Newline matcht der Stop nur das SCHLIESSEN des Blocks.
-# Siehe: Server-Experiment 01.08.2026 - DeepSeek-Verifikationslauf 0% trotz Prompt-Hardening.
-STOP_TOKENS_CODING = ["\n```\n", "\n# Task", "\n// ", "<|endoftext|>"]
+# The fence close ("\n```\n") is intentionally NOT a stop token anymore:
+# generation continues past the first block (models append explanations or
+# follow-up blocks), and extract_code picks the first non-empty block.
+# max_tokens caps the total length. (Previously the stop truncated the
+# answer at the first fence close; the opening-fence false match that
+# motivated the backslash-n-suffixed variant in 2026-08 is moot without the stop.)
+STOP_TOKENS_CODING = ["\n# Task", "\n// ", "[PROMPT_INJECTION]"]
 STOP_TOKENS_DEFAULT = ["<|endoftext|>"]
 
 BENCHMARKS = [
@@ -908,6 +909,40 @@ def _stream_chat_completion(
     return None, time.monotonic() - started, 0, 0, 0, 0, True, "timeout", "Absolute streaming deadline reached"
 
 
+def _strip_unclosed_thinking(text: str) -> tuple[str, list[str]]:
+    """Discard unclosed <think>/Gemma-channel sections left after closed-block removal.
+
+    For the earliest remaining open tag, everything up to the first code fence
+    or the first def/class/import/from line is treated as thinking; the rest is
+    kept. Without such a marker the remainder is discarded entirely (the
+    thinking_only path downstream then applies). Closed blocks are handled by
+    the caller; nested closed blocks keep the existing non-greedy semantics
+    (no depth tracking here). Returns (cleaned_text, discarded_contents) so the
+    caller can count the removed part in its token estimate.
+    """
+    discarded: list[str] = []
+    while True:
+        open_match: re.Match[str] | None = None
+        for pattern in (r"<think>", r"<\|channel>thought\n?"):
+            m = re.search(pattern, text)
+            if m is not None and (open_match is None or m.start() < open_match.start()):
+                open_match = m
+        if open_match is None:
+            return text, discarded
+        rest = text[open_match.end() :]
+        cut = len(rest)
+        fence = re.search(r"```", rest)
+        if fence is not None:
+            cut = min(cut, fence.start())
+        code_line = re.search(r"(?m)^[ \t]*(?:def |class |import |from )", rest)
+        if code_line is not None:
+            cut = min(cut, code_line.start())
+        discarded.append(rest[:cut])
+        text = text[: open_match.start()] + rest[cut:]
+        if cut >= len(rest):
+            return text, discarded
+
+
 def strip_thinking_tokens(text: str | None) -> tuple[str | None, int]:
     """Remove thinking sections from the response and estimate their token count.
 
@@ -936,8 +971,16 @@ def strip_thinking_tokens(text: str | None) -> tuple[str | None, int]:
     think_matches = re.findall(r"<think>(.*?)</think>", text, re.DOTALL)
 
     all_content = channel_matches + think_matches
+
+    cleaned = text
+    cleaned = re.sub(r"<\|channel>thought\n.*?<channel\|>", "", cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL)
+    # Unclosed opens (truncated thinking): discard up to the first fence/code line.
+    cleaned, unclosed_content = _strip_unclosed_thinking(cleaned)
+    all_content = all_content + unclosed_content
     if not all_content:
         return text, 0
+    cleaned = cleaned.strip()
 
     # Content-aware token estimation:
     # - word_count is the most accurate cheap approximation for English/Code
@@ -965,9 +1008,6 @@ def strip_thinking_tokens(text: str | None) -> tuple[str | None, int]:
     # ensure non-negative.
     estimated_tokens = max(0, min(estimated_tokens, char_count))
 
-    cleaned = text
-    cleaned = re.sub(r"<\|channel>thought\n.*?<channel\|>", "", cleaned, flags=re.DOTALL)
-    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL).strip()
     # If thinking tags consumed the entire response, warn
     if estimated_tokens > 0 and (not cleaned or len(cleaned) < 10):
         warn(
@@ -1269,6 +1309,108 @@ def classify_output(code: str, response: str, is_structured: bool, entry_point: 
     }
 
 
+def _extract_code_with_provenance(text: str | None, is_structured: bool = False) -> tuple[str, str, int, int | None]:
+    """Extract code and record how it was obtained.
+
+    Returns ``(code, method, fence_count, fence_index)`` where ``method`` is one of
+    ``json``/``fence_first``/``alt_fence``/``def_capture``/``bare``/``none``,
+    ``fence_count`` is the number of blocks the winning fence pattern matched,
+    and ``fence_index`` is the chosen block's index (first non-empty block;
+    ``None`` when no fence branch produced code or outside the fence branches).
+    """
+    if not text:
+        return "", "none", 0, None
+    if is_structured:
+        try:
+            parsed = json.loads(text)
+            code = parsed.get("code", "")
+            if not code and parsed.get("name") == "code":
+                # GLM's llama.cpp chat template may return the generic
+                # json_object in its native tool-like form.
+                code = parsed.get("content", "")
+            if isinstance(code, str) and code:
+                return code.strip(), "json", 0, None
+        except (json.JSONDecodeError, AttributeError, TypeError):
+            pass  # Fallback to regex
+    # Try standard markdown code-block extraction
+    pattern = r"```(?:python)?\s*\n(.*?)```"
+    matches = [match.group(1) for match in re.finditer(pattern, text, re.DOTALL)]
+    if matches:
+        # First non-empty block wins (upstream Inspect-Evals pattern);
+        # an empty leading block must not shadow a later real one.
+        for idx, block in enumerate(matches):
+            if block.strip():
+                return block.strip(), "fence_first", len(matches), idx
+        return "", "fence_first", len(matches), None
+    # Try alternative code-block delimiters (Granite sometimes uses
+    # single backticks or no language tag)
+    alt_patterns = [
+        r"```\s*\n(.*?)```",  # no language tag
+        r"`{3,}\w*\s*(.*?)`{3,}",  # 3+ backticks
+    ]
+    for alt in alt_patterns:
+        m = [match.group(1) for match in re.finditer(alt, text, re.DOTALL)]
+        if m:
+            for idx, block in enumerate(m):
+                if block.strip():
+                    return block.strip(), "alt_fence", len(m), idx
+            # All alt-fence blocks empty: fall through to the collectors
+            # below instead of returning "" (bare/def lines may still follow).
+    # No code blocks at all — try to extract Python from plain text
+    lines = text.strip().split("\n")
+    result = []
+    is_started = False
+    open_balance = 0
+    for line in lines:
+        stripped = line.strip()
+        is_header = stripped.startswith(("def ", "class ", "import ", "from "))
+        if is_started and open_balance > 0:
+            result.append(line)
+            open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(line)))
+        elif is_header and (not is_started or line.startswith(("def ", "class ", "import ", "from "))):
+            # Indented header before capture starts (e.g. after prose): dedent it.
+            result.append(line if is_started else stripped)
+            is_started = True
+            open_balance = max(0, _bracket_balance(_outside_strings_and_comment(stripped)))
+        elif is_started and (line.startswith(("    ", "\t")) or stripped == ""):
+            result.append(line)
+            if stripped:
+                open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(line)))
+        elif is_started and (
+            _is_bare_statement(stripped) or re.match(r"^(?:try:|else:|finally:|except(?:\s|:))", stripped)
+        ):
+            # continue capturing non-indented code lines (else/elif/except/for/if etc.)
+            result.append(line)
+            open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(stripped)))
+        elif is_started:
+            # Prose between code lines: skip it and keep capturing later code.
+            continue
+    if result:
+        joined = "\n".join(result).strip()
+        return _repair_indentation(joined), "def_capture", 0, None
+    # No def/class in response — Granite may emit only bare statements
+    # or single expressions. Capture everything that looks like Python.
+    # Heuristic: a line is Python if it parses as a Python statement
+    # (or contains a Python operator).
+    code_lines = []
+    open_balance = 0
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if open_balance > 0:
+            code_lines.append(stripped)
+            open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(stripped)))
+            continue
+        if _is_bare_statement(stripped):
+            balance = _bracket_balance(_outside_strings_and_comment(stripped))
+            code_lines.append(stripped if balance > 0 else stripped.rstrip(","))
+            open_balance = max(0, balance)
+    if code_lines:
+        return "\n".join(code_lines), "bare", 0, None
+    return "", "none", 0, None
+
+
 def extract_code(text: str | None, is_structured: bool = False) -> str:
     """Extract Python code from the model's response.
 
@@ -1287,73 +1429,12 @@ def extract_code(text: str | None, is_structured: bool = False) -> str:
     `print("hello")`). The previous version needed a header line to
     start capturing. We now detect bare-statement outputs and capture
     them via the "no def/class" branch.
+
+    Delegates to `_extract_code_with_provenance`; signature and return
+    value are unchanged.
     """
-    if not text:
-        return ""
-    if is_structured:
-        try:
-            parsed = json.loads(text)
-            code = parsed.get("code", "")
-            if not code and parsed.get("name") == "code":
-                # GLM's llama.cpp chat template may return the generic
-                # json_object in its native tool-like form.
-                code = parsed.get("content", "")
-            if isinstance(code, str) and code:
-                return code.strip()
-        except (json.JSONDecodeError, AttributeError, TypeError):
-            pass  # Fallback to regex
-    # Try standard markdown code-block extraction
-    pattern = r"```(?:python)?\s*\n(.*?)```"
-    matches = [match.group(1) for match in re.finditer(pattern, text, re.DOTALL)]
-    if matches:
-        return matches[-1].strip()
-    # Try alternative code-block delimiters (Granite sometimes uses
-    # single backticks or no language tag)
-    alt_patterns = [
-        r"```\s*\n(.*?)```",  # no language tag
-        r"`{3,}\w*\s*(.*?)`{3,}",  # 3+ backticks
-    ]
-    for alt in alt_patterns:
-        m = [match.group(1) for match in re.finditer(alt, text, re.DOTALL)]
-        if m:
-            return m[-1].strip()
-    # No code blocks at all — try to extract Python from plain text
-    lines = text.strip().split("\n")
-    result = []
-    is_started = False
-    for line in lines:
-        stripped = line.strip()
-        if line.startswith(("def ", "class ", "import ", "from ")):
-            result.append(line)
-            is_started = True
-        elif is_started and (line.startswith(("    ", "\t")) or stripped == ""):
-            result.append(line)
-        elif is_started and _is_bare_statement(stripped):
-            # continue capturing non-indented code lines (else/elif/except/for/if etc.)
-            result.append(line)
-        elif is_started:
-            break
-    if result:
-        joined = "\n".join(result).strip()
-        return _repair_indentation(joined)
-    # No def/class in response — Granite may emit only bare statements
-    # or single expressions. Capture everything that looks like Python.
-    # Heuristic: a line is Python if it parses as a Python statement
-    # (or contains a Python operator).
-    code_lines = []
-    for line in lines:
-        stripped = line.strip()
-        if not stripped:
-            continue
-        if _is_bare_statement(stripped):
-            code_lines.append(stripped.rstrip(","))
-    if code_lines:
-        return "\n".join(code_lines)
-    # Last-resort fallback: if the whole response looks like code
-    # (high ratio of `=` and `()`), return it as-is
-    if text and sum(c in text for c in "=():") > len(text) * 0.05:
-        return text.strip()
-    return ""
+    code, _method, _fence_count, _fence_index = _extract_code_with_provenance(text, is_structured=is_structured)
+    return code
 
 
 def _repair_indentation(code: str, max_iter: int = 10) -> str:
@@ -1427,6 +1508,48 @@ def _is_block_header(line: str) -> bool:
     return bool(re.match(r"^(?:def |class |if |elif |else:|for |while |with |try:|except(?: |:)|finally:)", stripped))
 
 
+def _outside_strings_and_comment(line: str) -> str:
+    """Return the line with string-literal contents and any trailing comment blanked out.
+
+    Only used for bracket-balance and end-of-call checks in _is_bare_statement
+    and the bare/def capture loops, so brackets or ')' inside strings/comments
+    do not count. Triple-quoted strings are not tracked (rare in bare lines).
+    """
+    out: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            out.append(" ")
+            if ch == "\\" and i + 1 < len(line):
+                out.append(" ")
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in ("'", '"'):
+            quote = ch
+            out.append(" ")
+        elif ch == "#":
+            break
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _bracket_balance(code_only: str) -> int:
+    """Net open-bracket count (([{ minus )]})) of a string/comment-blanked line."""
+    balance = 0
+    for ch in code_only:
+        if ch in "([{":
+            balance += 1
+        elif ch in ")]}":
+            balance -= 1
+    return balance
+
+
 def _is_bare_statement(line: str) -> bool:
     """Check if a line looks like a Python statement (bare, no natural language prefix)."""
     if len(line) < 3:
@@ -1437,17 +1560,28 @@ def _is_bare_statement(line: str) -> bool:
     # Increment/decrement
     if re.match(r"^[a-zA-Z_][\w.]*\s*[+\-*/%]=?", line):
         return True
-    # Function/method call
+    # Function/method call: a complete statement (balanced brackets, line ends
+    # at the closing paren, optional ';'/comment) or the opening line of a
+    # multi-line call (positive bracket balance). Prose after the closing
+    # paren ("print(b) shows ...") is not a bare statement.
     if re.match(r"^[a-zA-Z_][\w.]*(?:\[.*?\])*\s*\(", line):
-        return True
+        code_only = _outside_strings_and_comment(line)
+        balance = _bracket_balance(code_only)
+        if balance > 0:
+            return True
+        return balance == 0 and code_only.rstrip().rstrip(";").rstrip().endswith(")")
     # Import variants
     if re.match(r"^(?:import|from)\s+", line):
         return True
     # return / yield / raise / pass / break / continue
     if re.match(r"^(?:return|yield|raise|pass|break|continue)\b", line):
         return True
-    # if / for / while / with / try (without trailing content that is natural language)
-    if re.match(r"^(?:if|elif|else|for|while|with|try|except|finally)\s", line):
+    # if / while / with / try (without trailing content that is natural language)
+    if re.match(r"^(?:if|elif|else|while|with|try|except|finally)\s", line):
+        return True
+    # for-loop header only: `for <identifier>[, <identifier>...] in ...`
+    # (prose like "for example, b is ..." must not qualify)
+    if re.match(r"^for\s+(?:[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*|\([^)]*\))\s+in\b", line):
         return True
     # @decorator
     if line.startswith("@"):
@@ -2291,6 +2425,9 @@ def _call_and_evaluate(
             "tokens_out": t_out,
             "tokens_per_sec": tps,
             "thinking_tokens": think_tok,
+            "extraction_method": "none",
+            "fence_count": 0,
+            "fence_index": None,
             "truncated": truncated,
             "output_status": "empty",
             "entry_point_found": None,
@@ -2311,6 +2448,9 @@ def _call_and_evaluate(
             "tokens_out": t_out,
             "tokens_per_sec": tps,
             "thinking_tokens": think_tok,
+            "extraction_method": "none",
+            "fence_count": 0,
+            "fence_index": None,
             "truncated": truncated,
             "output_status": "thinking_only",
             "entry_point_found": None,
@@ -2326,18 +2466,20 @@ def _call_and_evaluate(
             "tokens_out": t_out,
             "tokens_per_sec": tps,
             "thinking_tokens": think_tok,
+            "extraction_method": "none",
+            "fence_count": 0,
+            "fence_index": None,
             "truncated": truncated,
             "output_status": "prompt_echo",
             "entry_point_found": None,
         }
     is_structured = structured
-    code = extract_code(response, is_structured=is_structured) if response else ""
-    if not code and response:
-        m = re.search(r"```(?:python)?\s*\n(.*?)```", response, re.DOTALL)
-        if m:
-            code = m.group(1).strip()
-        else:
-            code = "\n".join(line for line in response.strip().split("\n") if _is_bare_statement(line.strip()))
+    if response:
+        code, extraction_method, fence_count, fence_index = _extract_code_with_provenance(
+            response, is_structured=is_structured
+        )
+    else:
+        code, extraction_method, fence_count, fence_index = "", "none", 0, None
     struct = classify_output(code, response or "", is_structured, entry_point)
     score, detail = evaluate_code(code, entry_point, tests_field, reference_code, setup_code=setup_code)
     if err_type is None and err_detail:
@@ -2354,6 +2496,9 @@ def _call_and_evaluate(
         "tokens_out": t_out,
         "tokens_per_sec": tps,
         "thinking_tokens": think_tok,
+        "extraction_method": extraction_method,
+        "fence_count": fence_count,
+        "fence_index": fence_index,
         "truncated": truncated,
     }
 

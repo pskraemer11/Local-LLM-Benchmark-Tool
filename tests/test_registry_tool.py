@@ -661,6 +661,33 @@ def test_validate_requires_mix_status_only_for_question_quant(
     assert bool(errors.get("quantization_status_invalid")) is invalid
 
 
+def test_validate_ci_marks_skipped_categories_instead_of_zero(monkeypatch, capsys):
+    monkeypatch.setattr(rt, "load_registry", lambda: {"publisher/model@q4_k_m": {}})
+
+    errors = rt.cmd_validate(ci=True)
+
+    out = capsys.readouterr().out
+    assert errors["gguf_header_drift"] == []
+    # Exact --ci skip list (_VALIDATION_CI_SKIPPED_CHECKS in registry_tool):
+    # every category must be reported as skipped, and the count pins the
+    # list so a rename or addition fails here instead of passing silently.
+    skipped_categories = (
+        "template_missing_config",
+        "registry_no_config",
+        "local_config_pair_invalid",
+        "local_companion_invalid",
+        "local_binding_missing",
+        "config_context_drift",
+        "config_experts_drift",
+        "config_context_too_small",
+        "gguf_header_drift",
+    )
+    for check in skipped_categories:
+        assert f"{check}: übersprungen (--ci)" in out
+    assert out.count("übersprungen (--ci)") == len(skipped_categories)
+    assert "✅ gguf_header_drift: 0" not in out
+
+
 def test_build_llama_preset_resolves_lm_studio_hub_repository_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1046,7 +1073,7 @@ class TestGuiConfigRegistrySync:
         assert entry["v_cache"] == "q8_0"
         save_registry.assert_called_once_with(registry)
 
-    def test_write_experts_mode_does_not_import_lms_runtime_value(self, tmp_path):
+    def test_write_experts_mode_does_not_import_lms_runtime_value(self, tmp_path, capsys):
         registry, registry_path, configs = self._registry_and_configs(tmp_path)
         registry["publisher/model@q4_k_m"]["experts"] = 16
         configs[0]["num_experts"] = 24
@@ -1067,93 +1094,25 @@ class TestGuiConfigRegistrySync:
         assert entry["k_cache"] == "q8_0"
         assert entry["v_cache"] == "q8_0"
         save_registry.assert_not_called()
+        assert "wirkungslos" in capsys.readouterr().out
 
-    def test_import_mode_does_not_import_loaded_lms_expert_value(self, tmp_path, capsys):
+    def test_import_mode_does_not_import_experts_from_configs(self, tmp_path, capsys):
         registry, registry_path, configs = self._registry_and_configs(tmp_path)
         entry = registry["publisher/model@q4_k_m"]
         entry.update({"arch": "moe", "max_experts": 32})
+        configs[0]["num_experts"] = 24
         with (
             patch.object(rt, "REGISTRY_PATH", registry_path),
             patch.object(rt, "load_registry", return_value=registry),
             patch.object(rt, "read_lms_configs", return_value=configs),
-            patch.object(
-                rt,
-                "_read_lms_loaded_models",
-                return_value={
-                    "models": [
-                        {
-                            "key": "publisher/model",
-                            "publisher": "publisher",
-                            "quantization": {"name": "Q4_K_M"},
-                            "loaded_instances": [
-                                {"id": "loaded-model", "config": {"num_experts": 24}}
-                            ],
-                        }
-                    ]
-                },
-            ),
             patch.object(rt, "save_registry") as save_registry,
         ):
             rt.cmd_sync_from_configs(write=True)
 
-        # B-a: loaded LM Studio expert values are not imported any more.
+        # B-a: experts is GGUF-owned and never imported from LM Studio configs.
         assert "experts" not in entry
-        assert "LM Studio native API loaded instance" not in capsys.readouterr().out
+        assert "num_experts" not in capsys.readouterr().out
         save_registry.assert_called_once_with(registry)
-
-    def test_live_lms_expert_conflict_is_not_imported(self, tmp_path, capsys):
-        registry, registry_path, configs = self._registry_and_configs(tmp_path)
-        entry = registry["publisher/model@q4_k_m"]
-        entry.update({"arch": "moe", "max_experts": 16})
-        with (
-            patch.object(rt, "REGISTRY_PATH", registry_path),
-            patch.object(rt, "load_registry", return_value=registry),
-            patch.object(rt, "read_lms_configs", return_value=configs),
-            patch.object(
-                rt,
-                "_read_lms_loaded_models",
-                return_value={
-                    "models": [
-                        {
-                            "key": "publisher/model",
-                            "publisher": "publisher",
-                            "quantization": {"name": "Q4_K_M"},
-                            "loaded_instances": [
-                                {"id": "loaded-model", "config": {"num_experts": 24}}
-                            ],
-                        }
-                    ]
-                },
-            ),
-            patch.object(rt, "save_registry") as save_registry,
-        ):
-            rt.cmd_sync_from_configs(write=True)
-
-        assert "experts" not in entry
-        assert "exceeds GGUF-owned max_experts=16" not in capsys.readouterr().out
-        save_registry.assert_called_once_with(registry)
-
-    def test_loaded_lms_expert_instances_with_disagreement_are_ambiguous(self):
-        registry = {"publisher/model@q4_k_m": {"arch": "moe"}}
-        values, conflicts = rt._loaded_lms_expert_values(
-            registry,
-            {
-                "models": [
-                    {
-                        "key": "publisher/model",
-                        "publisher": "publisher",
-                        "quantization": {"name": "Q4_K_M"},
-                        "loaded_instances": [
-                            {"config": {"num_experts": 16}},
-                            {"config": {"num_experts": 24}},
-                        ],
-                    }
-                ]
-            },
-        )
-
-        assert values == {}
-        assert conflicts == {"publisher/model@q4_k_m": (16, 24)}
 
     def test_report_mode_detects_kv_quantization_drift(self, tmp_path, capsys):
         registry, registry_path, configs = self._registry_and_configs(tmp_path)
@@ -1881,9 +1840,124 @@ class TestCmdQuarantineMissing:
             with_config=False,
         )
         monkeypatch.setattr(rt, "_gguf_for_key_exists", lambda key, candidates=None: True)
-        assert rt.cmd_quarantine_missing(dry_run=False) == 2
+        assert rt.cmd_quarantine_missing(dry_run=False) == 0
         assert "mradermacher/nemotron-cascade-14b-thinking" in rt.load_registry(reg_path)
         assert not list((tmp_path / "configs").glob("_quarantine_missing_*"))
+
+    def test_ambiguous_lms_match_is_not_missing_or_quarantined(self, tmp_path, monkeypatch, capsys):
+        lms_models = [
+            {
+                "type": "llm",
+                "modelKey": "publisher/example-model",
+                "publisher": "publisher",
+                "path": "publisher/example-model-a/example-model-q4_k_m.gguf",
+            },
+            {
+                "type": "llm",
+                "modelKey": "publisher/example-model",
+                "publisher": "publisher",
+                "path": "publisher/example-model-b/example-model-q4_k_m.gguf",
+            },
+        ]
+        reg_path = self._setup(
+            tmp_path,
+            monkeypatch,
+            lms_models=lms_models,
+            entries={"publisher/example-model@q4_k_m": {"reasoning": "thinking", "blueprint": "full"}},
+            with_config=False,
+        )
+        missing, ambiguous = rt._missing_and_ambiguous_registry_keys(
+            lms_models, registry=rt.load_registry(reg_path)
+        )
+        assert missing == []
+        assert ambiguous == ["publisher/example-model@q4_k_m"]
+
+        assert rt.cmd_quarantine_missing(dry_run=False) == 0
+
+        assert "publisher/example-model@q4_k_m" in rt.load_registry(reg_path)
+        assert not list((tmp_path / "configs").glob("_quarantine_missing_*"))
+        assert "mehrdeutig" in capsys.readouterr().out
+
+    def test_shared_config_is_moved_once_on_apply(self, tmp_path, monkeypatch):
+        reg_path = self._setup(
+            tmp_path,
+            monkeypatch,
+            lms_models=[{"modelKey": "openai/gpt-oss-20b"}],
+            entries={
+                "mradermacher/nemotron-cascade-14b-thinking": {"reasoning": "thinking", "blueprint": "full"},
+                "mradermacher/nemotron-cascade-14b-thinking@mxfp4": {"reasoning": "thinking", "blueprint": "full"},
+            },
+        )
+        assert rt.cmd_quarantine_missing(dry_run=False) == 0
+
+        reg = rt.load_registry(reg_path)
+        assert "mradermacher/nemotron-cascade-14b-thinking" not in reg
+        assert "mradermacher/nemotron-cascade-14b-thinking@mxfp4" not in reg
+        moved = list((tmp_path / "configs").glob("_quarantine_missing_*/**/*.json"))
+        assert len(moved) == 1
+
+    def test_stub_entry_is_fully_backed_up(self, tmp_path, monkeypatch):
+        reg_path = self._setup(
+            tmp_path,
+            monkeypatch,
+            lms_models=[{"modelKey": "openai/gpt-oss-20b"}],
+            entries={
+                "mradermacher/nemotron-cascade-14b-thinking": {"reasoning": "thinking", "blueprint": "full"},
+            },
+            with_config=False,
+        )
+
+        assert rt.cmd_quarantine_missing(dry_run=False) == 0
+
+        assert "mradermacher/nemotron-cascade-14b-thinking" not in rt.load_registry(reg_path)
+        backups = list((tmp_path / "docs" / "Review-Artifacts").glob("quarantine_registry_*.yaml"))
+        assert len(backups) == 1
+        data = yaml.safe_load(backups[0].read_text(encoding="utf-8"))
+        assert data == {
+            "mradermacher/nemotron-cascade-14b-thinking": {"reasoning": "thinking", "blueprint": "full"}
+        }
+
+    def test_definition_difference_to_compare_is_reported(self, tmp_path, monkeypatch, capsys):
+        from types import SimpleNamespace
+
+        from model_identity import ArtifactIdentityEvidence
+
+        artifact_path = tmp_path / "lmstudio-community" / "Qwen3.5-9B-GGUF" / "Qwen3.5-9B-Q6_K.gguf"
+        registry_key = "lmstudio-community/qwen/qwen3.5-9b@q6_k"
+        candidate = SimpleNamespace(
+            registry_key=registry_key,
+            identity_evidence=ArtifactIdentityEvidence.from_reference(
+                artifact_path,
+                "lmstudio-community/Qwen3.5-9B-GGUF",
+                "Q6_K",
+            ),
+            path=artifact_path,
+        )
+        lms_models = [
+            {
+                "modelKey": "qwen/qwen3.5-9b",
+                "publisher": "qwen",
+                "path": "qwen/qwen3.5-9b",
+                "selectedVariant": "qwen/qwen3.5-9b@q6_k",
+                "quantization": {"name": "Q6_K"},
+            }
+        ]
+        reg_path = self._setup(
+            tmp_path,
+            monkeypatch,
+            lms_models=lms_models,
+            entries={registry_key: {"reasoning": "thinking", "blueprint": "full"}},
+            with_config=False,
+        )
+        monkeypatch.setattr(rt, "_gguf_for_key_exists", lambda key, candidates=None: True)
+        monkeypatch.setattr(rt, "_ensure_gguf_inventory", lambda inventory: [candidate])
+
+        assert rt.cmd_quarantine_missing(dry_run=False) == 0
+
+        out = capsys.readouterr().out
+        assert "Definitionsdifferenz" in out
+        assert registry_key in out
+        assert registry_key in rt.load_registry(reg_path)
 
     def test_dry_run_writes_nothing(self, tmp_path, monkeypatch):
         reg_path = self._setup(
@@ -1982,12 +2056,11 @@ class TestCmdQuarantineMissing:
             "path": "FreedomAISVR/Gemma-4-12B-it-QAT-NVFP4-GGUF/gemma-4-12b-it-qat-nvfp4.gguf",
         }
 
-        assert (
-            rt._lms_record_for_registry_key(
-                "freedomaisvr/gemma-4-12b-it-qat-nvfp4@nvfp4", [model]
-            )
-            is model
+        status, record = rt._lms_record_for_registry_key(
+            "freedomaisvr/gemma-4-12b-it-qat-nvfp4@nvfp4", [model]
         )
+        assert status == "unique"
+        assert record is model
 
     def test_unknown_quant_registry_key_matches_lms_base_and_known_quant(self):
         model = {
@@ -1997,8 +2070,12 @@ class TestCmdQuarantineMissing:
             "path": "gguf-org/muse-glimmer-30b-gguf/muse-glimmer-30b-nvfp4.gguf",
         }
 
-        assert rt._lms_record_for_registry_key("gguf-org/muse-glimmer-30b@?", [model]) is model
-        assert rt._lms_record_for_registry_key("gguf-org/muse-glimmer-30b@nvfp4", [model]) is model
+        status, record = rt._lms_record_for_registry_key("gguf-org/muse-glimmer-30b@?", [model])
+        assert status == "unique"
+        assert record is model
+        status, record = rt._lms_record_for_registry_key("gguf-org/muse-glimmer-30b@nvfp4", [model])
+        assert status == "unique"
+        assert record is model
 
     def test_mini_quant_is_inferred_from_lms_filename(self):
         model = {
@@ -2009,7 +2086,9 @@ class TestCmdQuarantineMissing:
         }
 
         assert rt._quant_from_lms_record(model) == "mini"
-        assert rt._lms_record_for_registry_key("mudler/gemma-4-26b-a4b-it-apex@mini", [model]) is model
+        status, record = rt._lms_record_for_registry_key("mudler/gemma-4-26b-a4b-it-apex@mini", [model])
+        assert status == "unique"
+        assert record is model
 
     def test_same_model_with_different_quant_remains_unmatched(self):
         model = {
@@ -2021,7 +2100,7 @@ class TestCmdQuarantineMissing:
 
         assert rt._lms_record_for_registry_key(
             "jetbrains/mellum2-12b-a2.5b-instruct@q4_k_m", [model]
-        ) is None
+        ) == ("missing", None)
 
     def test_physical_gguf_check_requires_exact_quant(self, tmp_path, monkeypatch):
         monkeypatch.setattr(rt, "MODELS_CACHE", tmp_path)
@@ -2032,6 +2111,21 @@ class TestCmdQuarantineMissing:
         assert rt._gguf_for_key_exists("publisher/example-model@q6_k")
         assert rt._gguf_for_key_exists("publisher/example-model@?")
         assert not rt._gguf_for_key_exists("publisher/example-model@q4_k_m")
+
+    def test_two_physical_copies_count_as_gguf_present(self):
+        from types import SimpleNamespace
+
+        candidates = [
+            SimpleNamespace(
+                model_identifier="publisher/example-model@q4_k_m",
+                path=Path("publisher-a/example-model-q4_k_m.gguf"),
+            ),
+            SimpleNamespace(
+                model_identifier="publisher/example-model@q4_k_m",
+                path=Path("publisher-b/example-model-q4_k_m.gguf"),
+            ),
+        ]
+        assert rt._gguf_for_key_exists("publisher/example-model@q4_k_m", candidates)
 
     def test_physical_gguf_check_ignores_mmproj_only(self, tmp_path, monkeypatch):
         monkeypatch.setattr(rt, "MODELS_CACHE", tmp_path)
@@ -2246,7 +2340,7 @@ class TestCmdAddSkipsSupportFiles:
             "path": "llmsforall/Millie-35B-A3B-11GB/Millie-35B-A3B-11GB.gguf",
         }
         registry = {old_key: {"context_length": 16384}}
-        monkeypatch.setattr(rt, "_lms_record_for_registry_key", lambda _key, _models: model)
+        monkeypatch.setattr(rt, "_lms_record_for_registry_key", lambda _key, _models: ("unique", model))
         monkeypatch.setattr(rt, "save_registry", lambda _registry: None)
 
         changed = rt._rekey_registry_to_lms(registry, [model])
@@ -2307,7 +2401,9 @@ def test_unknown_quant_placeholder_matches_lms_base_record():
     key = "llmsforall/millie-35b-a3b-11gb@?"
 
     assert rt._lms_matches_registry_key(model, key)
-    assert rt._lms_record_for_registry_key(key, [model]) == model
+    status, record = rt._lms_record_for_registry_key(key, [model])
+    assert status == "unique"
+    assert record == model
 
 
 @pytest.mark.parametrize(
