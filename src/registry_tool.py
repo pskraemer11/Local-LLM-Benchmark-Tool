@@ -17,8 +17,9 @@ checks prompt and runtime drift.
       show LM Studio tuning differences as field-level proposals.
 
   py -3.12 .\src\registry_tool.py sync --import-lms-settings
-      Also import valid, unambiguous LM Studio JSON settings and loaded native
-      API expert counts into the Registry. Values beyond GGUF limits are rejected.
+      Also import valid, unambiguous LM Studio JSON settings into the Registry.
+      Values beyond GGUF limits are rejected. ``experts`` is GGUF-owned and is
+      never imported from LM Studio settings or loaded instances.
 
   py -3.12 .\src\registry_tool.py full
       Run synchronization, local-binding reconciliation, preview, and checks.
@@ -64,7 +65,8 @@ are excluded.
 
 3. ADDITIONAL COMMANDS
 
-  validate [--ci]       Validate Registry, GGUF facts, templates, and ownership.
+  validate [--ci]       Validate Registry and templates; --ci skips local GGUF,
+                        config and bundle checks (shown as skipped, not as 0).
   preset <path>         Generate a derived llama.cpp preset INI.
   advanced --help       Show specialist maintenance commands.
   full --write-prompts             Explicitly write joined LM Studio prompts.
@@ -95,7 +97,6 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -513,15 +514,20 @@ def _lms_ls_json(binary: Path, timeout: int) -> tuple[list[dict[str, Any]] | Non
 
 
 def _run_lms_ls() -> list[dict[str, Any]]:
-    last_error = "no lms.exe found"
+    failures: list[str] = []
     for binary in _lms_executables():
         rows, error = _lms_ls_json(binary, timeout=30)
         if rows is not None:
             return rows
-        last_error = error
-        print(f"[INFO] {binary} nicht verwendbar ({error})")
+        failures.append(f"{binary}: {error}")
 
-    print(f"[INFO] lms ls fehlgeschlagen ({last_error}) - versuche Server-Start...")
+    if failures:
+        print(
+            f"[INFO] lms ls: alle {len(failures)} Kandidat(en) fehlgeschlagen "
+            f"({'; '.join(failures)}) - versuche Server-Start..."
+        )
+    else:
+        print("[INFO] lms ls fehlgeschlagen (no lms.exe found) - versuche Server-Start...")
     try:
         from model_manager import _is_lmstudio_running
 
@@ -2241,7 +2247,6 @@ def cmd_compare(inventory: RegistryInventory | None = None) -> dict[str, Any]:
             ("context_length", "context_length"),
             ("k_cache", "k_cache"),
             ("v_cache", "v_cache"),
-            ("experts", "num_experts"),
         ),
         inventory.identity_links,
     )
@@ -2468,6 +2473,39 @@ def cmd_quarantine_missing(
         # nur mit reasoning/blueprint - sonst waere die Ruecknahme unmoeglich.
         backup_entries[key] = reg.get(key)
 
+    # Definitionsdifferenz sichtbar machen: compare akzeptiert einen
+    # physisch eindeutigen GGUF-Match, die strikte Quarantaene-Liste nicht.
+    # Betroffene Keys sind in ``reported`` (per GGUF-Hinweis gerettet);
+    # compare fuehrt sie nicht als missing - hier explizit melden.
+    definition_difference: list[str] = []
+    if reported:
+        registry_key_set = {key for key, value in reg.items() if isinstance(value, dict)}
+        physical_matches_by_model = {
+            id(model): _physical_registry_matches_lms_model(model, gguf_candidates, registry_key_set)
+            for model in lms
+        }
+
+        def _compare_matches(registry_key: str) -> bool:
+            for model in lms:
+                if _lms_matches_registry_key(model, registry_key):
+                    return True
+                physical_matches = physical_matches_by_model.get(id(model), ())
+                if len(physical_matches) == 1 and physical_matches[0] == registry_key:
+                    return True
+            return False
+
+        definition_difference = [key for key in reported if _compare_matches(key)]
+    if definition_difference:
+        print(
+            "  [HINWEIS] Definitionsdifferenz compare vs. Quarantäne-Strict: "
+            + ", ".join(definition_difference)
+        )
+        print(
+            "    (compare führt diese Keys nicht als missing "
+            "(physisch eindeutiger Match), die strikte Liste schon; "
+            "sie wurden per GGUF-Hinweis nicht entfernt.)"
+        )
+
     remaining = {key: value for key, value in reg.items() if key not in quarantined}
     planned_moves_by_source: dict[str, tuple[str, Path, Path]] = {}
     for key in quarantined if move_configs else []:
@@ -2550,9 +2588,10 @@ def cmd_quarantine_missing(
         f"[OK] {len(quarantined)} Modelle {verb}, "
         f"{len(planned_moves) if not dry_run else 0} Config(s) verschoben, "
         f"{len(reported)} nur gemeldet (GGUF vorhanden), "
+        f"{len(definition_difference)} Definitionsdifferenz zu compare, "
         f"{len(ambiguous)} mehrdeutig (nicht entfernt)."
     )
-    return 0 if not reported else 2
+    return 0
 
 
 # ── registry dedupe command ─────────────────────────────────────────
@@ -3514,110 +3553,6 @@ def _build_config_sync_proposal(
     return proposals, unmatched_count + stale_count, conflicts
 
 
-def _read_lms_loaded_models() -> dict[str, Any] | None:
-    """Read LM Studio's native model list, including active load configs.
-
-    Per-model JSON defaults do not always persist ``numExperts``. The native
-    API reports the effective ``num_experts`` for loaded instances, so that
-    value can be imported without substituting GGUF's architectural maximum.
-    """
-    api_base = os.environ.get("LMSTUDIO_API_BASE", "http://127.0.0.1:1234/v1").rstrip("/")
-    if api_base.endswith("/api/v1"):
-        url = f"{api_base}/models"
-    elif api_base.endswith("/v1"):
-        url = f"{api_base[:-3]}/api/v1/models"
-    else:
-        url = f"{api_base}/api/v1/models"
-    headers = {"Accept": "application/json"}
-    token = os.environ.get("LMS_OpenAI_AUTH_TOKEN") or os.environ.get("LMS_OPENAI_AUTH_TOKEN")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = Request(url, headers=headers)
-    try:
-        with urlopen(request, timeout=3) as response:
-            payload = json.load(response)
-    except (OSError, TimeoutError, ValueError):
-        return None
-    return payload if isinstance(payload, dict) else None
-
-
-def _loaded_lms_expert_values(
-    registry: dict[str, Any], payload: dict[str, Any]
-) -> tuple[dict[str, int], dict[str, tuple[int, ...]]]:
-    """Resolve effective expert counts only from unique loaded model identities."""
-    registry_keys = [key for key, value in registry.items() if isinstance(value, dict)]
-    observations: dict[str, set[int]] = {}
-    rows = payload.get("models")
-    if not isinstance(rows, list):
-        return {}, {}
-    for model in rows:
-        if not isinstance(model, dict):
-            continue
-        instances = model.get("loaded_instances")
-        if not isinstance(instances, list) or not instances:
-            continue
-        reference = str(model.get("selected_variant") or model.get("key") or "").strip()
-        if not reference:
-            continue
-        quantization = model.get("quantization")
-        quant = str(quantization.get("name") or "") if isinstance(quantization, dict) else ""
-        canonical = canonicalize_source_identity(
-            reference,
-            publisher=str(model.get("publisher") or ""),
-            quant=quant,
-        )
-        match = resolve_registry_match(canonical, registry_keys)
-        if not isinstance(match, UniqueMatch):
-            continue
-        for instance in instances:
-            if not isinstance(instance, dict):
-                continue
-            config = instance.get("config")
-            value = config.get("num_experts") if isinstance(config, dict) else None
-            if isinstance(value, bool) or value is None:
-                continue
-            try:
-                parsed = int(value)
-            except (TypeError, ValueError):
-                continue
-            if parsed > 0:
-                observations.setdefault(match.key, set()).add(parsed)
-    values = {key: next(iter(items)) for key, items in observations.items() if len(items) == 1}
-    conflicts = {key: tuple(sorted(items)) for key, items in observations.items() if len(items) > 1}
-    return values, conflicts
-
-
-def _registry_keys_with_configured_experts(
-    registry: dict[str, Any],
-    configs: list[dict[str, Any]],
-    identity_links: dict[str, IdentityLink] | None,
-) -> set[str]:
-    """Find exact config joins that already contain an expert setting."""
-    registry_keys = sorted(
-        [(normalize_model_name(key), key) for key, value in registry.items() if isinstance(value, dict)],
-        key=lambda item: -len(item[0]),
-    )
-    configured: set[str] = set()
-    for config in configs:
-        value = config.get("num_experts")
-        if value is None:
-            continue
-        source_path = Path(config["json_path"])
-        if identity_links is not None:
-            matches = [
-                model_key
-                for model_key, link in identity_links.items()
-                if source_path in link.config_paths
-            ]
-        else:
-            matches = find_registry_matches_for_config(
-                normalize_model_name(config["dir_name"]), registry_keys, config=config
-            )
-        if len(matches) == 1:
-            configured.add(matches[0])
-    return configured
-
-
 def cmd_sync_from_configs(
     write: bool = False,
     write_context: bool = False,
@@ -3628,21 +3563,25 @@ def cmd_sync_from_configs(
     """Compare GUI load settings and optionally persist them in the registry.
 
     ``write=False`` is the safe report mode. With ``write=True``, values from
-    LM Studio configs are copied; effective expert counts are also read from
-    loaded instances through the native API when the per-model JSON omits them.
-    ``write_context=True`` is the narrow variant
-    that persists only ``context_length`` and leaves offload/UKV/KV settings
-    untouched. Conflicting values across configs for one registry entry are
-    reported and skipped. When ``installed_models`` is provided by ``sync``,
-    configs with no matching current LMS inventory entry are ignored as stale
-    runtime artifacts. ``write_experts=True`` is retained for CLI
-    compatibility only: ``experts`` is GGUF-owned (``expert_used_count``,
-    written by sync-from-gguf) and is no longer imported from LM Studio
-    configs or loaded instances. The GGUF architectural maximum is kept
-    separately as ``max_experts``.
+    LM Studio configs are copied (``experts`` is never among them: it is
+    GGUF-owned, see ``sync-from-gguf``). ``write_context=True`` is the narrow
+    variant that persists only ``context_length`` and leaves offload/UKV/KV
+    settings untouched. Conflicting values across configs for one registry
+    entry are reported and skipped. When ``installed_models`` is provided by
+    ``sync``, configs with no matching current LMS inventory entry are
+    ignored as stale runtime artifacts. ``write_experts=True`` is a retained
+    CLI-compatibility no-op: it neither enables write mode nor imports
+    anything, and prints a notice saying so. The GGUF architectural maximum
+    is kept separately as ``max_experts``.
     """
-    if write_context or write_experts:
+    if write_context:
         write = True
+    if write_experts:
+        print(
+            "[INFO] --write-experts ist wirkungslos: experts ist GGUF-owned "
+            "(expert_used_count via sync-from-gguf) und wird nie aus "
+            "LM-Studio-Configs importiert."
+        )
     if not REGISTRY_PATH.exists():
         print(f"[ERROR] Registry not found: {REGISTRY_PATH}")
         sys.exit(1)
@@ -3657,7 +3596,7 @@ def cmd_sync_from_configs(
     configs = inventory.configs if inventory is not None else read_lms_configs(CONFIG_ROOT)
     print(f"  -> {len(configs)} Config-Dateien gefunden")
     print(f"[3] Registry-Einträge mit Configs abgleichen ({'Schreibmodus' if write else 'Melde-Modus'}) ...")
-    fields_to_sync = config_sync_fields(context_only=write_context, experts_only=write_experts)
+    fields_to_sync = config_sync_fields(context_only=write_context)
     identity_links = None
     if inventory is not None:
         use_identity_links = bool(inventory.identity_links)
@@ -3670,77 +3609,6 @@ def cmd_sync_from_configs(
     proposals, skipped, conflicts = _build_config_sync_proposal(
         reg, configs, installed_models, fields_to_sync, identity_links
     )
-    has_moe_registry_models = any(
-        isinstance(entry, dict) and str(entry.get("arch", "")).casefold() == "moe"
-        for entry in reg.values()
-    )
-    if (
-        not write_context
-        and has_moe_registry_models
-        and any(field == "experts" for field, _ in fields_to_sync)
-    ):
-        live_payload = _read_lms_loaded_models()
-        if live_payload is None:
-            if write:
-                print(
-                    "[INFO] LM Studio native API unavailable; no loaded runtime expert values imported"
-                )
-        else:
-            live_values, live_conflicts = _loaded_lms_expert_values(reg, live_payload)
-            configured_experts = _registry_keys_with_configured_experts(
-                reg, configs, identity_links
-            )
-            live_source = Path("LM Studio native API loaded instance")
-            for model_key, values in live_conflicts.items():
-                if model_key in configured_experts:
-                    continue
-                proposals.append(
-                    SyncProposalItem(
-                        model_key,
-                        "experts",
-                        reg.get(model_key, {}).get("experts"),
-                        values,
-                        (live_source,),
-                        conflict=True,
-                        problem="loaded LM Studio instances report different num_experts values",
-                    )
-                )
-                conflicts += 1
-            for model_key, value in live_values.items():
-                if model_key in configured_experts:
-                    continue
-                entry = reg.get(model_key)
-                if not isinstance(entry, dict) or entry.get("experts") == value:
-                    continue
-                max_experts = entry.get("max_experts")
-                if (
-                    isinstance(max_experts, int)
-                    and not isinstance(max_experts, bool)
-                    and max_experts > 0
-                    and value > max_experts
-                ):
-                    proposals.append(
-                        SyncProposalItem(
-                            model_key,
-                            "experts",
-                            entry.get("experts"),
-                            value,
-                            (live_source,),
-                            conflict=True,
-                            problem=f"value exceeds GGUF-owned max_experts={max_experts}",
-                        )
-                    )
-                    conflicts += 1
-                    continue
-                proposals.append(
-                    SyncProposalItem(
-                        model_key,
-                        "experts",
-                        entry.get("experts"),
-                        value,
-                        (live_source,),
-                    )
-                )
     for proposal in proposals:
         source_names = ", ".join(str(path) for path in proposal.sources)
         if proposal.conflict:
@@ -5526,6 +5394,7 @@ def cmd_validate(
     print(f"\n{'=' * 60}")
     print(f"  Validierung: {blocking_total} blockierende Probleme, {advisory_total} Hinweise")
     print(f"{'=' * 60}")
+    skipped_checks = _VALIDATION_CI_SKIPPED_CHECKS if ci else frozenset()
     for check, items in errors.items():
         if items:
             marker = "⚠️" if check in advisory_checks else "❌"
@@ -5535,6 +5404,8 @@ def cmd_validate(
                 print(f"     - {item}")
             if not verbose and len(items) > 10:
                 print(f"     ... und {len(items) - 10} weitere")
+        elif check in skipped_checks:
+            print(f"\n  ⊘ {check}: übersprungen (--ci)")
         else:
             print(f"\n  ✅ {check}: 0")
 
@@ -5612,6 +5483,26 @@ def _registry_local_bundle_errors(registry: dict[str, Any]) -> dict[str, list[st
             )
         )
     return errors
+
+
+# Categories that --ci does not evaluate at all (no local configs/GGUFs).
+# The report marks them skipped instead of a misleading green 0; the
+# returned error lists stay empty so blocking logic is unchanged.
+# ``runtime_experts_exceed_max`` is not listed: its Registry-side part runs
+# under --ci. ``config_np_ukv_drift`` is never populated in either mode.
+_VALIDATION_CI_SKIPPED_CHECKS = frozenset(
+    {
+        "template_missing_config",
+        "registry_no_config",
+        "local_config_pair_invalid",
+        "local_companion_invalid",
+        "local_binding_missing",
+        "config_context_drift",
+        "config_experts_drift",
+        "config_context_too_small",
+        "gguf_header_drift",
+    }
+)
 
 
 # These local LM Studio observations do not block Registry validation or the
@@ -6453,7 +6344,7 @@ def _interactive_menu() -> None:
         ("fill-ctx", "Add default context_length to missing entries"),
         ("fill-size", "Look up file_size_bytes from LMS"),
         ("fill-quant", "Read @quant from GGUF filename (Source of Truth)"),
-        ("sync-from-configs", "GUI-Config-Felder melden; --write-experts importiert nur den getesteten MoE-Laufzeitwert"),
+        ("sync-from-configs", "GUI-Config-Felder melden; experts ist GGUF-owned (sync-from-gguf), --write-experts wirkungslos"),
         ("export-llama-preset", "Abgeleitetes llama.cpp preset.ini aus lokalen GGUFs und Registry-Runtime erzeugen"),
         ("export-llama-args", "Direkte llama.cpp Start- und Request-Argumente als JSON exportieren"),
         ("migrate-keys", "Re-key entries without publisher prefix"),
@@ -6531,7 +6422,7 @@ def main() -> None:
         # present in LMS; other imports are restricted to the active snapshot.
         installed_models = None if write_context else inventory.lms_models
         cmd_sync_from_configs(
-            write="--write" in sys.argv[2:] or write_context or write_experts,
+            write="--write" in sys.argv[2:] or write_context,
             write_context=write_context,
             write_experts=write_experts,
             installed_models=installed_models,

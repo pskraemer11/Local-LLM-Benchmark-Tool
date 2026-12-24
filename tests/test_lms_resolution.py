@@ -81,7 +81,7 @@ def test_lms_ls_json_zero_byte_binary_returns_error_instead_of_raising(tmp_path:
     assert binary.name in error
 
 
-def test_run_lms_ls_falls_through_to_next_candidate(monkeypatch: object) -> None:
+def test_run_lms_ls_falls_through_to_next_candidate(monkeypatch: object, capsys: object) -> None:
     rows = [{"key": "publisher/model"}]
     bad = Path("bad-lms.exe")
     good = Path("good-lms.exe")
@@ -95,6 +95,36 @@ def test_run_lms_ls_falls_through_to_next_candidate(monkeypatch: object) -> None
     monkeypatch.setattr(rt, "_lms_ls_json", fake_ls_json)  # type: ignore[arg-type]
 
     assert rt._run_lms_ls() == rows
+
+    out = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert "[INFO]" not in out
+    assert "nicht verwendbar" not in out
+
+
+def test_run_lms_ls_reports_all_candidates_once_when_all_fail(monkeypatch: object, capsys: object) -> None:
+    import model_manager
+
+    bad_first = Path("bad-first-lms.exe")
+    bad_second = Path("bad-second-lms.exe")
+
+    def fake_ls_json(binary: Path, timeout: int) -> tuple[None, str]:
+        return None, "defekt"
+
+    def fake_running() -> bool:
+        return False
+
+    monkeypatch.setattr(rt, "_lms_executables", lambda: [bad_first, bad_second])  # type: ignore[attr-defined]
+    monkeypatch.setattr(rt, "_lms_ls_json", fake_ls_json)  # type: ignore[attr-defined]
+    monkeypatch.setattr(model_manager, "_is_lmstudio_running", fake_running)  # type: ignore[attr-defined]
+
+    assert rt._run_lms_ls() == []
+
+    out = capsys.readouterr().out  # type: ignore[attr-defined]
+    assert out.count("[INFO]") == 1
+    assert "alle 2" in out
+    assert str(bad_first) in out
+    assert str(bad_second) in out
+    assert "nicht verwendbar" not in out
 
 
 def test_pre_push_without_ref_updates_does_not_block(tmp_path: Path) -> None:
