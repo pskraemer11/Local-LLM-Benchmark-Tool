@@ -1269,27 +1269,18 @@ def classify_output(code: str, response: str, is_structured: bool, entry_point: 
     }
 
 
-def extract_code(text: str | None, is_structured: bool = False) -> str:
-    """Extract Python code from the model's response.
+def _extract_code_with_provenance(text: str | None, is_structured: bool = False) -> tuple[str, str, int, int | None]:
+    """Extract code and record how it was obtained (no behavior change vs. extract_code).
 
-    Handles four output styles (see Code-Review_2026-07-12.md §7.7.7
-    for the Granite failure mode):
-
-    1. **Markdown code blocks** — standard ```python ... ``` form
-    2. **Structured JSON** — {"code": "..."} form (when structured=True)
-    3. **Bare Python** — def/class/import + body (most models)
-    4. **Bare statements** — no function wrapper, just calls (Granite
-       for some CoderEval tasks). Granite emits bare `return ...` or
-       `if ...:` blocks that look like code but lack the `def` header.
-
-    The Granite 0% problem: Granite sometimes emits a code block with
-    no `def`/`class`/`import` opener (e.g. just `return x` or
-    `print("hello")`). The previous version needed a header line to
-    start capturing. We now detect bare-statement outputs and capture
-    them via the "no def/class" branch.
+    Returns ``(code, method, fence_count, fence_index)`` where ``method`` is one of
+    ``json``/``fence_first``/``fence_last``/``alt_fence``/``def_capture``/``bare``/``ratio``/``none``
+    (``fence_first`` is only produced by the caller's secondary fallback in
+    ``_call_and_evaluate``, not here), ``fence_count`` is the number of blocks the winning
+    fence pattern matched, and ``fence_index`` is the chosen block's index (``None`` outside
+    the fence branches). Method names describe the current selection honestly (last fence wins).
     """
     if not text:
-        return ""
+        return "", "none", 0, None
     if is_structured:
         try:
             parsed = json.loads(text)
@@ -1299,14 +1290,14 @@ def extract_code(text: str | None, is_structured: bool = False) -> str:
                 # json_object in its native tool-like form.
                 code = parsed.get("content", "")
             if isinstance(code, str) and code:
-                return code.strip()
+                return code.strip(), "json", 0, None
         except (json.JSONDecodeError, AttributeError, TypeError):
             pass  # Fallback to regex
     # Try standard markdown code-block extraction
     pattern = r"```(?:python)?\s*\n(.*?)```"
     matches = [match.group(1) for match in re.finditer(pattern, text, re.DOTALL)]
     if matches:
-        return matches[-1].strip()
+        return matches[-1].strip(), "fence_last", len(matches), len(matches) - 1
     # Try alternative code-block delimiters (Granite sometimes uses
     # single backticks or no language tag)
     alt_patterns = [
@@ -1316,7 +1307,7 @@ def extract_code(text: str | None, is_structured: bool = False) -> str:
     for alt in alt_patterns:
         m = [match.group(1) for match in re.finditer(alt, text, re.DOTALL)]
         if m:
-            return m[-1].strip()
+            return m[-1].strip(), "alt_fence", len(m), len(m) - 1
     # No code blocks at all — try to extract Python from plain text
     lines = text.strip().split("\n")
     result = []
@@ -1335,7 +1326,7 @@ def extract_code(text: str | None, is_structured: bool = False) -> str:
             break
     if result:
         joined = "\n".join(result).strip()
-        return _repair_indentation(joined)
+        return _repair_indentation(joined), "def_capture", 0, None
     # No def/class in response — Granite may emit only bare statements
     # or single expressions. Capture everything that looks like Python.
     # Heuristic: a line is Python if it parses as a Python statement
@@ -1348,12 +1339,38 @@ def extract_code(text: str | None, is_structured: bool = False) -> str:
         if _is_bare_statement(stripped):
             code_lines.append(stripped.rstrip(","))
     if code_lines:
-        return "\n".join(code_lines)
+        return "\n".join(code_lines), "bare", 0, None
     # Last-resort fallback: if the whole response looks like code
     # (high ratio of `=` and `()`), return it as-is
     if text and sum(c in text for c in "=():") > len(text) * 0.05:
-        return text.strip()
-    return ""
+        return text.strip(), "ratio", 0, None
+    return "", "none", 0, None
+
+
+def extract_code(text: str | None, is_structured: bool = False) -> str:
+    """Extract Python code from the model's response.
+
+    Handles four output styles (see Code-Review_2026-07-12.md §7.7.7
+    for the Granite failure mode):
+
+    1. **Markdown code blocks** — standard ```python ... ``` form
+    2. **Structured JSON** — {"code": "..."} form (when structured=True)
+    3. **Bare Python** — def/class/import + body (most models)
+    4. **Bare statements** — no function wrapper, just calls (Granite
+       for some CoderEval tasks). Granite emits bare `return ...` or
+       `if ...:` blocks that look like code but lack the `def` header.
+
+    The Granite 0% problem: Granite sometimes emits a code block with
+    no `def`/`class`/`import` opener (e.g. just `return x` or
+    `print("hello")`). The previous version needed a header line to
+    start capturing. We now detect bare-statement outputs and capture
+    them via the "no def/class" branch.
+
+    Delegates to `_extract_code_with_provenance`; signature and return
+    value are unchanged.
+    """
+    code, _method, _fence_count, _fence_index = _extract_code_with_provenance(text, is_structured=is_structured)
+    return code
 
 
 def _repair_indentation(code: str, max_iter: int = 10) -> str:
@@ -2291,6 +2308,9 @@ def _call_and_evaluate(
             "tokens_out": t_out,
             "tokens_per_sec": tps,
             "thinking_tokens": think_tok,
+            "extraction_method": "none",
+            "fence_count": 0,
+            "fence_index": None,
             "truncated": truncated,
             "output_status": "empty",
             "entry_point_found": None,
@@ -2311,6 +2331,9 @@ def _call_and_evaluate(
             "tokens_out": t_out,
             "tokens_per_sec": tps,
             "thinking_tokens": think_tok,
+            "extraction_method": "none",
+            "fence_count": 0,
+            "fence_index": None,
             "truncated": truncated,
             "output_status": "thinking_only",
             "entry_point_found": None,
@@ -2326,18 +2349,34 @@ def _call_and_evaluate(
             "tokens_out": t_out,
             "tokens_per_sec": tps,
             "thinking_tokens": think_tok,
+            "extraction_method": "none",
+            "fence_count": 0,
+            "fence_index": None,
             "truncated": truncated,
             "output_status": "prompt_echo",
             "entry_point_found": None,
         }
     is_structured = structured
-    code = extract_code(response, is_structured=is_structured) if response else ""
+    if response:
+        code, extraction_method, fence_count, fence_index = _extract_code_with_provenance(
+            response, is_structured=is_structured
+        )
+    else:
+        code, extraction_method, fence_count, fence_index = "", "none", 0, None
     if not code and response:
         m = re.search(r"```(?:python)?\s*\n(.*?)```", response, re.DOTALL)
         if m:
             code = m.group(1).strip()
+            # Secondary fallback takes the first fence — record it honestly.
+            extraction_method = "fence_first"
+            fence_count = len(re.findall(r"```(?:python)?\s*\n(.*?)```", response, re.DOTALL)) or 1
+            fence_index = 0
         else:
             code = "\n".join(line for line in response.strip().split("\n") if _is_bare_statement(line.strip()))
+            if code:
+                extraction_method = "bare"
+                fence_count = 0
+                fence_index = None
     struct = classify_output(code, response or "", is_structured, entry_point)
     score, detail = evaluate_code(code, entry_point, tests_field, reference_code, setup_code=setup_code)
     if err_type is None and err_detail:
@@ -2354,6 +2393,9 @@ def _call_and_evaluate(
         "tokens_out": t_out,
         "tokens_per_sec": tps,
         "thinking_tokens": think_tok,
+        "extraction_method": extraction_method,
+        "fence_count": fence_count,
+        "fence_index": fence_index,
         "truncated": truncated,
     }
 

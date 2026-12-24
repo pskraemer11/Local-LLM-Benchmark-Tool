@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import custom_benchmark as cb
 from custom_benchmark import (
+    _extract_code_with_provenance,
     _extract_reasoning_delta,
     _is_bare_statement,
     _patch_matplotlib_compat,
@@ -202,6 +203,102 @@ class TestExtractCode:
         text = "```python\nx = 1\n```"
         result = extract_code(text, is_structured=True)
         assert "x = 1" in result
+
+
+class TestExtractCodeProvenance:
+    """Extraction provenance (Commit 1): method/fence_count/fence_index per branch."""
+
+    def test_json_branch(self):
+        text = json.dumps({"code": "def foo():\n    return 42"})
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text, is_structured=True)
+        assert "def foo():" in code
+        assert method == "json"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_fence_branch_last_wins_currently(self):
+        # Ist-Zustand ehrlich benennen: aktuell gewinnt der letzte Block.
+        text = "```python\nfirst = 1\n```\nThen:\n```python\nsecond = 2\n```"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert code == "second = 2"
+        assert method == "fence_last"
+        assert fence_count == 2
+        assert fence_index == 1
+
+    def test_alt_fence_branch(self):
+        # Inline fence without newline after the opening backticks: neither the
+        # standard pattern nor alt pattern 1 (both require \n) matches; only the
+        # generic 3+-backtick alt pattern does. (A ````python fence would be
+        # caught by the standard pattern starting at the second backtick.)
+        text = "Here: ```python def foo(): return 1``` done"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert "def foo" in code
+        assert method == "alt_fence"
+        assert fence_count == 1
+        assert fence_index == 0
+
+    def test_def_capture_branch(self):
+        text = "def hello():\n    return 1\necho"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert "def hello():" in code
+        assert method == "def_capture"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_bare_branch(self):
+        code, method, fence_count, fence_index = _extract_code_with_provenance("x = 1\ny = 2")
+        assert "x = 1" in code
+        assert method == "bare"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_ratio_branch(self):
+        text = "((x)) = ((1))"
+        code, method, fence_count, fence_index = _extract_code_with_provenance(text)
+        assert code == text
+        assert method == "ratio"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_none_branch(self):
+        code, method, fence_count, fence_index = _extract_code_with_provenance("Some natural language explanation with no code.")
+        assert code == ""
+        assert method == "none"
+        assert fence_count == 0
+        assert fence_index is None
+
+    def test_public_extract_code_signature_unchanged(self):
+        import inspect
+
+        sig = inspect.signature(extract_code)
+        assert list(sig.parameters) == ["text", "is_structured"]
+        assert sig.parameters["is_structured"].default is False
+
+    def test_provenance_code_matches_public_extract_code(self):
+        text = "```python\ndef hello():\n    return 1\n```"
+        code, _method, _count, _index = _extract_code_with_provenance(text)
+        assert code == extract_code(text)
+
+    def test_call_and_evaluate_records_provenance_fields(self, mocker):
+        mocker.patch.object(
+            cb,
+            "generate_answer",
+            return_value=("```python\ndef f():\n    return 1\n```", 0.1, 1, 2, 1.0, 0, False, None, None),
+        )
+        mocker.patch.object(cb, "get_provider_name", return_value="lmstudio")
+        mocker.patch.object(cb, "_can_use_structured_output", return_value=False)
+        result = cb._call_and_evaluate(
+            "complete this task",
+            {"temperature": 0.2, "top_p": 1.0, "max_tokens": 8192},
+            "example/unknown",
+            "f",
+            [],
+            "",
+            "",
+        )
+        assert result["extraction_method"] == "fence_last"
+        assert result["fence_count"] == 1
+        assert result["fence_index"] == 0
 
 
 # ======================================================================
