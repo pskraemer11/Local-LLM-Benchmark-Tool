@@ -708,16 +708,19 @@ because validation still checks their Registry identities. The broader
 `--write` mode imports all supported config-derived fields and must therefore
 be selected deliberately.
 
-For MoE runtime tuning, use the focused import:
+For MoE models, Registry.experts is not imported from LM Studio configs.
+It comes from the GGUF header (`expert_used_count`) via `sync-from-gguf`:
 
 ~~~text
-py -3.12 src\registry_tool.py sync-from-configs --write-experts
+py -3.12 src\registry_tool.py sync-from-gguf
 ~~~
 
-This imports the live-tested LM Studio load field llm.load.numExperts into
-Registry.experts. It is distinct from max_experts, the immutable GGUF
-architectural maximum. LM Studio receives the runtime value as num_experts;
-direct llama.cpp receives the architecture-specific
+`--write-experts` on `sync-from-configs` is retained for CLI compatibility
+but is ineffective: it prints an honest no-op notice, neither enables write
+mode nor imports anything, and config comparison no longer proposes
+`experts` from LM Studio configs. experts is distinct from max_experts, the
+immutable GGUF architectural maximum. LM Studio receives the runtime value
+as num_experts; direct llama.cpp receives the architecture-specific
 --override-kv <architecture>.expert_used_count=int:<N> override.
 
 #### pipeline sync

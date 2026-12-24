@@ -668,9 +668,23 @@ def test_validate_ci_marks_skipped_categories_instead_of_zero(monkeypatch, capsy
 
     out = capsys.readouterr().out
     assert errors["gguf_header_drift"] == []
-    assert "gguf_header_drift: übersprungen (--ci)" in out
-    assert "local_config_pair_invalid: übersprungen (--ci)" in out
-    assert "template_missing_config: übersprungen (--ci)" in out
+    # Exact --ci skip list (_VALIDATION_CI_SKIPPED_CHECKS in registry_tool):
+    # every category must be reported as skipped, and the count pins the
+    # list so a rename or addition fails here instead of passing silently.
+    skipped_categories = (
+        "template_missing_config",
+        "registry_no_config",
+        "local_config_pair_invalid",
+        "local_companion_invalid",
+        "local_binding_missing",
+        "config_context_drift",
+        "config_experts_drift",
+        "config_context_too_small",
+        "gguf_header_drift",
+    )
+    for check in skipped_categories:
+        assert f"{check}: übersprungen (--ci)" in out
+    assert out.count("übersprungen (--ci)") == len(skipped_categories)
     assert "✅ gguf_header_drift: 0" not in out
 
 
