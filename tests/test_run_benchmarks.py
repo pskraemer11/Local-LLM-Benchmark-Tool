@@ -851,9 +851,13 @@ class TestEvalPlusSeed:
         captured = self._codegen_with_fake_request(monkeypatch, seed=None)
         assert "seed" not in captured
 
+    def test_seed_zero_is_valid_and_reaches_request(self, monkeypatch):
+        captured = self._codegen_with_fake_request(monkeypatch, seed=0)
+        assert captured["seed"] == 0
+
     def test_decoder_rejects_bool_and_non_int_seed(self):
         decoder_cls = rb._seeded_openai_chat_decoder_class()
-        for bad_seed in (True, "42"):
+        for bad_seed in (True, "42", 42.0):
             with pytest.raises(ValueError, match="seed must be an int"):
                 decoder_cls(name="local-model", temperature=0.0, seed=bad_seed)
 

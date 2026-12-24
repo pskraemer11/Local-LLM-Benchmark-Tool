@@ -1386,8 +1386,9 @@ def _seeded_openai_chat_decoder_class() -> type[Any]:
             seed: int | None = None,
             **kwargs: Any,
         ) -> None:
+            validated_seed = _validate_request_seed(seed)
             super().__init__(name, base_url=base_url, **kwargs)
-            self.seed = _validate_request_seed(seed)
+            self.seed = validated_seed
 
         def codegen(self, prompt: str, do_sample: bool = True, num_samples: int = 200) -> list[str]:
             if do_sample:
