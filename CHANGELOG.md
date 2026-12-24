@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## evalplus in CI gepinnt (24.12.2026)
+
+- **ci:** `evalplus==0.3.1` in ci.yml und review.yml (Windows+Linux) gepinnt. Der `_SeededOpenAIChatDecoder` aus f3994222 spiegelt den codegen-Body von evalplus 0.3.1; ein unangepinntes Update könnte die Subclass still divergieren lassen. Hebt das "evalplus bleibt ungepinnt" aus dem 62bc6eaa-Eintrag auf.
+
 ## Generation-Limits per Env-Schalter abschaltbar (24.12.2026)
 
 - **feat(benchmark):** Neuer fail-closed-Schalter `BENCHMARK_GENERATION_LIMITS` in `custom_benchmark.py`: nur der exakte Wert `off` deaktiviert Repetition-Guard (`feed`/`finish`) und Usage-Verstoßprüfung (Streaming und Non-Stream-Fallback); ungesetzt, leer oder jeder andere Wert lässt die Limits an. Zentraler Helfer `_generation_limits_disabled()` statt dupliziertem Env-Lookup. Zweck ist die gepaarte Messung an/aus auf denselben Worker-Aufgaben; Default bleibt an. Der `at_limit`-Abbruch (max_tokens-Semantik) bleibt in beiden Armen aktiv; `generation_limits.py` und die Provider-Basis (`providers/base.py`) sind unverändert. Tests: fail-closed-Parametrisierung (unset/`""`/`on`/Müll/`OFF` -> weiter `repetition_loop`), Loop-Stream mit `off` endet mit normalem Content, `at_limit` stoppt auch mit `off`, Non-Stream-Usage-Verstoß mit `off` deaktiviert. Keine Benchmark-Läufe.
