@@ -1500,11 +1500,20 @@ P1-8. Lokal auf `main` ahead 11, Versand durch Nutzer (ship.ps1) ausstehend.
 - P1-5 Code: EvalPlus-Seed validiert und je Request an den Server
   (`f3994222`, `1cf6d34d`); lm-eval-Payload-Test pinnt seed 42. Wichtig:
   lm-eval sendet ohne `--seed` weiterhin seed 1234 — "Kontrolle ohne Seed"
-  ist faktisch 42 gegen 1234. Live-Beleg MATH/Agentic x2 ausstehend.
+  ist faktisch 42 gegen 1234. Live-Beleg gefahren (24.12.):
+  `ergebnisse/p1-5-seed-20261224/` — MATH driven-IDs und Scores (1.0)
+  in beiden Laeufen identisch, model_args zeigen seed 42; Antworttexte
+  1/2 byte-identisch (seed != deterministisch). Agentic: Szenarien
+  TC-04/TC-15, config.seed 42 und Fingerprint identisch, Punkte/Tokens
+  voll gleich.
 - P1-6 Code: Env-Schalter `BENCHMARK_GENERATION_LIMITS=off` (fail-closed,
   `26e00c72`); Zaehlung A3/A4: 0 Guard-/Usage-Trigger in 102 Worker-
-  Generierungen. Paarung (12 Worker an/aus) ausstehend; ehrliche Erwartung
-  "kein messbarer Effekt in dieser Stichprobe".
+  Generierungen. Paarung gefahren (24.12.):
+  `ergebnisse/p1-6-generation-limits-20261224/` — 0 Trigger und 0
+  Score-Flips in beiden Armen, eingefrorener Code 12/12 byte-identisch;
+  5/12 thinking_only in beiden Armen (Denkkanal-Thema, kein Guard).
+  Urteil: in dieser Stichprobe kein messbarer Effekt; ein Loop-getriebener
+  Task fehlt fuer einen Wirkungsnachweis.
 - P1-7 erledigt: Registry 41 -> 34 (7 Keys gestrichen: 2 Reranker,
   clef-flash, 3 Leichen/Duplikate, zai-org/glm-4.6v; GGUF-only rnj-1-instruct
   und magnitudedev bewusst behalten), compare-missing 8 -> 2,
@@ -1522,6 +1531,7 @@ P1-8. Lokal auf `main` ahead 11, Versand durch Nutzer (ship.ps1) ausstehend.
   evalplus==0.3.1 gepinnt (`229e010b`). pre_review_checks.ps1 bleibt
   Nutzer-Live-Lauf (Guard verweigert ihn Agenten).
 
-Naechste Schritte: Live-Belege P1-6 (12 Worker an/aus) und P1-5 (MATH 2 Docs
-seed 42 x2, Agentic 2 Szenarien x2, Diff-Zaehlen statt Bit-Identitaet);
-danach P1-8 Stichprobenplan mit Nutzer.
+Naechste Schritte: Live-Belege P1-5/P1-6 sind gefahren (s. o.). Offen
+bleiben: Versand der lokalen Commits per ship.ps1 (Nutzer), danach
+P1-8 Stichprobenplan mit Nutzer und der pre_review_checks-Live-Lauf
+(Nutzer).

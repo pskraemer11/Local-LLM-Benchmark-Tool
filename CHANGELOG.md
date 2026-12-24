@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Live-Belege P1-5 (Seed) und P1-6 (Generation-Limits) gefahren (24.12.2026)
+
+- **docs(benchmark):** P1-6 gepaart (12 CoderEval-Worker, Limits an/aus, ein Serverstart): 0 Guard-Trigger und 0 Score-Flips in beiden Armen, eingefrorener Code 12/12 identisch (`ergebnisse/p1-6-generation-limits-20261224/`). P1-5 Seed-Beleg: MATH-500 (doc 334/115, seed 42 in den model_args belegt) Scores 1.0 in beiden Laeufen, Antworttexte 1/2 byte-identisch; Agentic (TC-04/TC-15) Auswahl, `config.seed=42`, Punkte und Tokens in beiden Laeufen identisch (`ergebnisse/p1-5-seed-20261224/`). Keine Codeaenderung durch die Laeufe.
+
 ## TabbyAPI verweigert unabbbildbare KV-Paare laut (24.12.2026)
 
 - **fix(tabbyapi):** Review-Folge zu 91756746 (Nutzerentscheid): Kann ein Registry-KV-Paar keinem Tabby-Modus zugeordnet werden (gemischt wie q8_0/q5_1 oder ununterstützt symmetrisch wie q5_1/q5_1), markiert `provider_runtime("tabbyapi")` den Lauf als `_kv_cache_unmappable` und der Tabby-Loader verweigert den Load mit Fehlermeldung (kein stiller Fallback auf die Server-`config.yml` bei gleichzeitiger Registry-Anzeige). Ein explizit gesetztes `cache_mode` im Registry-`tabbyapi`-Block bleibt wirksam. Der symmetrische Modus `q4_0/q4_0` wird neu auf `4,4` abgebildet (fehlte in der Modus-Map). Wiederverwendung eines bereits geladenen Modells bleibt unberührt. Tests: Marker in der Registry-Ableitung, Load-Verweigerung ohne Load-Aufruf (136 fokussierte Tests grün). Keine Live-Läufe.
