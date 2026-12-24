@@ -290,6 +290,16 @@ class TestExtractCodeProvenance:
         assert "y = 0" in code
         compile(code, "<extracted>", "exec")
 
+    def test_def_capture_skips_for_prose_line(self):
+        # `for example, ...` is prose, not a for-loop header: the resume
+        # logic must skip it (only try/else/finally/except headers resume).
+        text = "import numpy as np\nfor example, the array is created below:\ndef f(x):\n    return x"
+        code, method, _, _ = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "for example" not in code
+        assert "def f(x):" in code
+        compile(code, "<extracted>", "exec")
+
     def test_empty_alt_fence_falls_through_to_bare_capture(self):
         text = "```python3\n\n```\nprint(1)"
         code, method, _, _ = _extract_code_with_provenance(text)

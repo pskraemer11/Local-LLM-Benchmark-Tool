@@ -1376,7 +1376,9 @@ def _extract_code_with_provenance(text: str | None, is_structured: bool = False)
             result.append(line)
             if stripped:
                 open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(line)))
-        elif is_started and (_is_bare_statement(stripped) or _is_block_header(stripped)):
+        elif is_started and (
+            _is_bare_statement(stripped) or re.match(r"^(?:try:|else:|finally:|except(?:\s|:))", stripped)
+        ):
             # continue capturing non-indented code lines (else/elif/except/for/if etc.)
             result.append(line)
             open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(stripped)))
