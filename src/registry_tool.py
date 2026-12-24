@@ -445,6 +445,27 @@ def load_lms_json(path: str | Path) -> list[Any]:
     return data
 
 
+_MIN_LMS_BINARY_BYTES = 1_000_000
+
+
+def _is_plausible_lms_binary(candidate: Path) -> bool:
+    """True for a real lms.exe binary, not a placeholder/stub file.
+
+    The application path currently holds a 64-byte MZ stub; executing it
+    makes Windows show a modal "unsupported 16-bit application" dialog
+    that blocks headless runs indefinitely (observed 24.12.2026 in the
+    pre-review gate), bypassing subprocess timeouts. Real lms.exe
+    binaries are tens of megabytes and start with the MZ signature.
+    """
+    try:
+        if candidate.stat().st_size < _MIN_LMS_BINARY_BYTES:
+            return False
+        with candidate.open("rb") as handle:
+            return handle.read(2) == b"MZ"
+    except OSError:
+        return False
+
+
 def _lms_executables() -> list[Path]:
     """Return the lms.exe binaries to try, most reliable first.
 
@@ -483,7 +504,7 @@ def _lms_executables() -> list[Path]:
 
     unique: list[Path] = []
     for candidate in candidates:
-        if candidate.is_file() and candidate.stat().st_size > 0 and candidate not in unique:
+        if _is_plausible_lms_binary(candidate) and candidate not in unique:
             unique.append(candidate)
     return unique
 
