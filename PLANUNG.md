@@ -1413,3 +1413,39 @@ Evaluation und Bestätigung der aktiven Modelleinstellungen einen Lauf starten.
 - Befund aus dem A4-Lauf (`ergebnisse/a4-run-20261223/`): Alle drei Modelle erhielten auf ARC-Challenge den Score 0, obwohl die Rohantworten satzfoermig ("The best answer is X", Feld `extra.filtered_excerpt`) und damit auswertbar sind. Die Auswertung verlangt per `exact_match` das blanke Antwortzeichen; die Chat-Antwortform scheitert daran. Die ARC-Null ist damit ein Format-/Metrik-Artefakt und keine Wissensnote.
 - Vor jeder Verwendung von ARC als Wissensmass: Buchstaben-Extraktion aus der Satzantwort in die Auswertung einbauen (genau ein eigenstaendiges Antwortzeichen A-D; mehrdeutig/kein Zeichen bleibt 0) und mit Tests belegen (richtiger Buchstabe im Satz zaehlt, falscher nicht, fehlendes Zeichen bleibt 0).
 - Bis dahin ARC-Ergebnisse aus 2026 nur als Format-Befund fuehren, nicht als Qualitaetsvergleich zwischen Modellen.
+
+## Triage offener Punkte (24.12.2026)
+
+Bewertung je Achse: **Q** = Benchmark-Qualitaet (wird Falsches gemessen?),
+**R** = Reproduzierbarkeit (gleicher Lauf, gleiches Ergebnis?).
+
+### P0 - verfaelscht Messung oder blockiert Laeufe
+
+| # | Punkt | Q | R | Naechster Schritt |
+|---|---|---|---|---|
+| 1 | Registry-Identitaet: Quarantaene am 23.12. durch Nutzer angewendet (Registry 41 statt 131, Backup-YAML 90, 75 Configs verschoben); Apply endete mit Exit 2 trotz Erfolg (6 Hinweis-Faelle) plus WinError-216-INFO. Dazu latenter Blocker: Mehrdeutigkeit (2 LMS-Zeilen/2 GGUF-Copies gleicher Identitaet) wird als "fehlt" gewertet und koennte beim naechsten Apply Vorhandenes quarantieren. Doppelte Config-Moves nicht dedupliziert (Rollback-Risiko). | Hoch | Hoch | Fixes in registry_tool.py: Mehrdeutigkeit als Hinweis statt missing, Move-Dedupe, Exit 0 bei Erfolg, tote --write-experts-Hilfe ehrlich. Danach die 8 status-missing Keys einzeln klaeren (6 mit physischer GGUF). |
+| 2 | Reasoning-Budget nur im Treiber (--reasoning-budget 256), nicht im Registry-Profil; Normal-Laeufer misst sonst Denk-Kanal-Abbrueche. Nutzerentscheid 24.12.: 256 ist zu wenig, 4096 oder 8192. | Hoch | Hoch | Budget als Profilfeld je Modell verankern (Wert aus Probe 4096 vs 8192), Launcher setzt es. |
+| 3 | Antwort-Parsing DS1000/Code (extract_code-Kette): Stop-Sequenz schneidet nach erstem Block ab; letzter Fence gewinnt (geteilte Loesungen verlieren Haelfte, erklaert `name 'b' is not defined`); Def/Import-Capture bricht an Prosa ab; Bare-Statement-Fallback baut Prosa zu Code; ungeschlossenes <think> wird als Antwort gewertet. Extraktionsmethode wird nicht gespeichert, Fehlerklassen vermischen Modell-/Extraktionsfehler. | Hoch | Mittel | Erst instrumentieren (Methode/Blockzahl je Ergebnis), dann Fix-Reihenfolge: ungeschlossenes Thinking, Fence-Auswahl an einer Stelle, Stop-Liste, Def-Resume. |
+| 4 | ARC-Metrik ohne Live-Beleg: Filter gebaut (custom-extract), aber kein Lauf damit; A4-ARC-Null steht als Format-Artefakt im Raum. | Hoch | Niedrig | Beleglauf 5 ARC-Aufgaben, 1 Modell (laeuft). |
+
+### P1 - Reproduzierbarkeit und Aussagekraft
+
+| # | Punkt | Q | R | Naechster Schritt |
+|---|---|---|---|---|
+| 5 | Seed-Luecken: EvalPlus ohne Generation-Seed; lm-eval/Agentic-Seeds verdrahtet, Live-Beleg mit Seed 42 ausstehend; Seed allein macht llama.cpp nicht deterministisch (A3: 3/12 Flips). | Mittel | Hoch | EvalPlus-Seed nachziehen; MATCH-Lauf mit Seed 42 x2 als Beleg. |
+| 6 | generation_limits (RepetitionGuard, Output-Budget) Wirkung nie gepaart gemessen (A3 variierte nur Sandbox). | Mittel | Mittel | Code-Reuse-Paarung Limits an/aus auf Worker-Aufgaben. |
+| 7 | Identitaets-Join spröde: exakter Publisher/Quant-Abgleich, LMS-Config-Identitaet aus Ordnernamen; 3 publisherlose Mehrdeutigkeiten (GLM-4.6V, Inkling, Muse-Glimmer); GGUF-Zaehlung 86 roh -> 49 ohne Support -> 40 nach Blacklist (Status-Label irrefuehrend); validate --ci ueberspringt Bundle-Pruefungen und zeigt sie als 0. | Mittel | Hoch | Scan-Label ehrlich machen, Mehrdeutigkeiten per Bindung aufloesen, --ci-Anzeige fuer Uebriges. |
+| 8 | A4 ist Screening (5-7 Aufgaben je Bereich), keine Baseline; MoE-klein leer (Inkling 26B gesamt > 12B-Regel, aktiv 3.4B). | Hoch | Niedrig | Erst P0, dann grosse gepaarte Evaluation mit richtiger Stichprobe. |
+| 9 | Toter Live-Import-Strang: --write-experts ist No-op, Hilfe behauptet Import; cmd_compare schlaegt experts aus Configs vor, die nie geschrieben werden duerfen. 7 offene Feldvorschlaege (u. a. NariQ-Kontext 36864 vs 147456). | Mittel | Mittel | Strang entfernen/ehrlich machen, Vorschlaege einzeln entscheiden. |
+| 10 | CI sammelt nur tests/, nicht pytest/; pre_review_checks.ps1 nie live gelaufen. | Niedrig | Mittel | pytest/ in CI aufnehmen; Pre-Review einmal live fahren. |
+
+### P2 - Pflege und Doku-Drift
+
+- PLANUNG.md an mehreren Stellen veraltet (A1-Ursache und A3-Paarung und mypy-Bestand waren noch offen markiert, obwohl erledigt); MEMORIES zur Quarantaene durch Feldbefund ueberholt.
+- Helper-Bindungen offen (Bonsai/Qwen3.8-DSpark, Gemma-31B, Millie, 2 Alt-Helper) - betrifft Einzelmodelle.
+- LMS-Vergleiche unfair (Budget nur per GUI-Config) - nur relevant bei geplanten LMS-Laeufen.
+- lms.exe am App-Pfad ist 64-Byte-Test-Stub (Sync faellt aufs Bundle zurueck); Wiederherstellung = LM-Studio-Reinstall durch Nutzer.
+- Untracked-Reste: Ruleset-Baseline-JSON (Entscheidung offen), Qwen-Dubletten unter Model Specific Hints, Kandidaten-Doku, alte pytest-Laufverzeichnisse.
+
+Empfohlene Reihenfolge: ARC-Beleg (4) -> Budget-Profil (2) -> Registry-Wahrheit (1) ->
+Parsing-Transparenz (3) -> Seed/Geruest-Reste (5, 6) -> grosse Evaluation (8).
