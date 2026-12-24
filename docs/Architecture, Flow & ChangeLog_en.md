@@ -814,7 +814,7 @@ commands remain useful for focused repairs:
 | fill-quant              | Fill missing quantization from GGUF names                                                                                                    | No                   |
 | fill-arch               | Read architecture values from GGUF headers                                                                                                   | No                   |
 | fill-reasoning          | Detect reasoning from GGUF templates                                                                                                         | No                   |
-| sync-from-configs       | Report drift; --write-context imports only context; --write-experts imports tested MoE runtime experts; --write imports all supported fields | No by default        |
+| sync-from-configs       | Report drift; --write-context imports only context; --write-experts no-op (experts are GGUF-owned); --write imports all supported fields     | No by default        |
 | sync-templates          | Copy missing prompt templates into configs; also run by pipeline full                                                                        | Yes                  |
 | sync-template-from-gguf | Explicitly copy an embedded GGUF template into one config                                                                                    | Yes                  |
 | patch-reasoning-effort  | Explicit GLM runtime-config patch                                                                                                            | Yes                  |
