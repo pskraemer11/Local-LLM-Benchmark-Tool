@@ -334,6 +334,72 @@ class TestExtractCodeProvenance:
     def test_stop_tokens_do_not_cap_at_fence_close(self):
         assert "\n```\n" not in cb.STOP_TOKENS_CODING
 
+    def test_def_capture_resumes_after_prose_between_import_and_def(self):
+        # B3: Prosa zwischen import und def darf die Erfassung nicht abbrechen.
+        text = "import numpy as np\nHere is the explanation of the approach:\ndef f(x):\n    return x + 1"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "import numpy as np" in code
+        assert "def f(x):" in code
+        assert "return x + 1" in code
+        assert "Here is the explanation" not in code
+
+    def test_def_capture_resumes_after_prose_before_assignment(self):
+        # B3: Prosa zwischen def-Block und nachfolgender Zuweisung ueberspringen.
+        text = "def f(x):\n    return x\nThen compute the result:\ny = f(3)"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "def f(x):" in code
+        assert "y = f(3)" in code
+        assert "Then compute" not in code
+
+    def test_indented_def_after_prose_is_captured(self):
+        text = "Here is the solution:\n    def f():\n        return 1"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "def_capture"
+        assert "def f():" in code
+        assert "return 1" in code
+
+    def test_bare_for_requires_in_clause(self):
+        # B4: "for example, ..." ist Prosa, kein for-Header.
+        assert _is_bare_statement("for example, b is the result") is False
+        assert _is_bare_statement("for i in range(3):") is True
+        assert _is_bare_statement("for key, val in items:") is True
+
+    def test_bare_print_requires_complete_call(self):
+        # B4: Prosa nach der schliessenden Klammer disqualifiziert den Call.
+        assert _is_bare_statement("print(b) shows the value") is False
+        assert _is_bare_statement("print(b)") is True
+        assert _is_bare_statement("print(b);") is True
+        assert _is_bare_statement("print(b)  # show it") is True
+
+    def test_bare_multiline_call_opening_line(self):
+        assert _is_bare_statement("plt.plot([1, 2,") is True
+
+    def test_bare_multiline_literal_collected(self):
+        # B4: Fortsetzungszeilen einer offenen Klammer werden mitgenommen.
+        text = "result = np.asarray([1, 2,\n                     3, 4])\nprint(result)"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "bare"
+        assert "np.asarray([1, 2," in code
+        assert "3, 4])" in code
+        assert "print(result)" in code
+
+    def test_bare_multiline_call_collected(self):
+        text = "plt.plot([1,\n         2])\nplt.show()"
+        code, method, _count, _index = _extract_code_with_provenance(text)
+        assert method == "bare"
+        assert "plt.plot([1," in code
+        assert "2])" in code
+        assert "plt.show()" in code
+
+    def test_bare_prose_for_example_not_harvested(self):
+        text = "for example, b is the answer.\nfor i in items:\n    print(i)"
+        code = extract_code(text)
+        assert "for example" not in code
+        assert "for i in items:" in code
+        assert "print(i)" in code
+
 
 # ======================================================================
 # classify_output (Struktur-Gate / Structured-Output-Fidelity)

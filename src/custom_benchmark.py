@@ -1359,18 +1359,29 @@ def _extract_code_with_provenance(text: str | None, is_structured: bool = False)
     lines = text.strip().split("\n")
     result = []
     is_started = False
+    open_balance = 0
     for line in lines:
         stripped = line.strip()
-        if line.startswith(("def ", "class ", "import ", "from ")):
+        is_header = stripped.startswith(("def ", "class ", "import ", "from "))
+        if is_started and open_balance > 0:
             result.append(line)
+            open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(line)))
+        elif is_header and (not is_started or line.startswith(("def ", "class ", "import ", "from "))):
+            # Indented header before capture starts (e.g. after prose): dedent it.
+            result.append(line if is_started else stripped)
             is_started = True
+            open_balance = max(0, _bracket_balance(_outside_strings_and_comment(stripped)))
         elif is_started and (line.startswith(("    ", "\t")) or stripped == ""):
             result.append(line)
+            if stripped:
+                open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(line)))
         elif is_started and _is_bare_statement(stripped):
             # continue capturing non-indented code lines (else/elif/except/for/if etc.)
             result.append(line)
+            open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(stripped)))
         elif is_started:
-            break
+            # Prose between code lines: skip it and keep capturing later code.
+            continue
     if result:
         joined = "\n".join(result).strip()
         return _repair_indentation(joined), "def_capture", 0, None
@@ -1379,12 +1390,19 @@ def _extract_code_with_provenance(text: str | None, is_structured: bool = False)
     # Heuristic: a line is Python if it parses as a Python statement
     # (or contains a Python operator).
     code_lines = []
+    open_balance = 0
     for line in lines:
         stripped = line.strip()
         if not stripped:
             continue
+        if open_balance > 0:
+            code_lines.append(stripped)
+            open_balance = max(0, open_balance + _bracket_balance(_outside_strings_and_comment(stripped)))
+            continue
         if _is_bare_statement(stripped):
-            code_lines.append(stripped.rstrip(","))
+            balance = _bracket_balance(_outside_strings_and_comment(stripped))
+            code_lines.append(stripped if balance > 0 else stripped.rstrip(","))
+            open_balance = max(0, balance)
     if code_lines:
         return "\n".join(code_lines), "bare", 0, None
     return "", "none", 0, None
@@ -1487,6 +1505,48 @@ def _is_block_header(line: str) -> bool:
     return bool(re.match(r"^(?:def |class |if |elif |else:|for |while |with |try:|except(?: |:)|finally:)", stripped))
 
 
+def _outside_strings_and_comment(line: str) -> str:
+    """Return the line with string-literal contents and any trailing comment blanked out.
+
+    Only used for bracket-balance and end-of-call checks in _is_bare_statement
+    and the bare/def capture loops, so brackets or ')' inside strings/comments
+    do not count. Triple-quoted strings are not tracked (rare in bare lines).
+    """
+    out: list[str] = []
+    quote = ""
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            out.append(" ")
+            if ch == "\\" and i + 1 < len(line):
+                out.append(" ")
+                i += 2
+                continue
+            if ch == quote:
+                quote = ""
+        elif ch in ("'", '"'):
+            quote = ch
+            out.append(" ")
+        elif ch == "#":
+            break
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _bracket_balance(code_only: str) -> int:
+    """Net open-bracket count (([{ minus )]})) of a string/comment-blanked line."""
+    balance = 0
+    for ch in code_only:
+        if ch in "([{":
+            balance += 1
+        elif ch in ")]}":
+            balance -= 1
+    return balance
+
+
 def _is_bare_statement(line: str) -> bool:
     """Check if a line looks like a Python statement (bare, no natural language prefix)."""
     if len(line) < 3:
@@ -1497,17 +1557,28 @@ def _is_bare_statement(line: str) -> bool:
     # Increment/decrement
     if re.match(r"^[a-zA-Z_][\w.]*\s*[+\-*/%]=?", line):
         return True
-    # Function/method call
+    # Function/method call: a complete statement (balanced brackets, line ends
+    # at the closing paren, optional ';'/comment) or the opening line of a
+    # multi-line call (positive bracket balance). Prose after the closing
+    # paren ("print(b) shows ...") is not a bare statement.
     if re.match(r"^[a-zA-Z_][\w.]*(?:\[.*?\])*\s*\(", line):
-        return True
+        code_only = _outside_strings_and_comment(line)
+        balance = _bracket_balance(code_only)
+        if balance > 0:
+            return True
+        return balance == 0 and code_only.rstrip().rstrip(";").rstrip().endswith(")")
     # Import variants
     if re.match(r"^(?:import|from)\s+", line):
         return True
     # return / yield / raise / pass / break / continue
     if re.match(r"^(?:return|yield|raise|pass|break|continue)\b", line):
         return True
-    # if / for / while / with / try (without trailing content that is natural language)
-    if re.match(r"^(?:if|elif|else|for|while|with|try|except|finally)\s", line):
+    # if / while / with / try (without trailing content that is natural language)
+    if re.match(r"^(?:if|elif|else|while|with|try|except|finally)\s", line):
+        return True
+    # for-loop header only: `for <identifier>[, <identifier>...] in ...`
+    # (prose like "for example, b is ..." must not qualify)
+    if re.match(r"^for\s+(?:[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*|\([^)]*\))\s+in\b", line):
         return True
     # @decorator
     if line.startswith("@"):
