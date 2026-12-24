@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Generation-Limits per Env-Schalter abschaltbar (24.12.2026)
+
+- **feat(benchmark):** Neuer fail-closed-Schalter `BENCHMARK_GENERATION_LIMITS` in `custom_benchmark.py`: nur der exakte Wert `off` deaktiviert Repetition-Guard (`feed`/`finish`) und Usage-Verstoßprüfung (Streaming und Non-Stream-Fallback); ungesetzt, leer oder jeder andere Wert lässt die Limits an. Zentraler Helfer `_generation_limits_disabled()` statt dupliziertem Env-Lookup. Zweck ist die gepaarte Messung an/aus auf denselben Worker-Aufgaben; Default bleibt an. Der `at_limit`-Abbruch (max_tokens-Semantik) bleibt in beiden Armen aktiv; `generation_limits.py` und die Provider-Basis (`providers/base.py`) sind unverändert. Tests: fail-closed-Parametrisierung (unset/`""`/`on`/Müll/`OFF` -> weiter `repetition_loop`), Loop-Stream mit `off` endet mit normalem Content, `at_limit` stoppt auch mit `off`, Non-Stream-Usage-Verstoß mit `off` deaktiviert. Keine Benchmark-Läufe.
+
 ## Doku: Issue-Template und CI-Kommentar auf volle Suite (24.12.2026)
 
 - **docs:** Bug-Report-Template nennt jetzt `python -m pytest -q` statt `pytest tests/`; der CI-Kommentar beschreibt die volle Suite über `testpaths` (`tests/` + `pytest/`) statt eines Smoke-Tests. Keine Workflow-Verhaltensänderung, `evalplus` bleibt ungepinnt.

@@ -224,6 +224,78 @@ def test_nonstream_exact_reasoning_cap_is_checked_from_usage(monkeypatch):
     assert result[5] == 9
 
 
+@pytest.mark.parametrize("value", [None, "", "on", "garbage", "OFF"])
+def test_generation_limits_stay_on_unless_env_is_exactly_off(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("BENCHMARK_GENERATION_LIMITS", raising=False)
+    else:
+        monkeypatch.setenv("BENCHMARK_GENERATION_LIMITS", value)
+    block = "```python\nwhile True:\n    print(value)\n```\n"
+    response = _Response(_chunks(block * 80, "content", width=7))
+    _transport(monkeypatch, response)
+
+    result = cb._stream_chat_completion("http://fixture", {}, {"max_tokens": 20000}, max_retries=1)
+
+    assert result[7] == "repetition_loop"
+
+
+def test_generation_limits_off_lets_loop_stream_finish_with_content(monkeypatch):
+    monkeypatch.setenv("BENCHMARK_GENERATION_LIMITS", "off")
+    block = "```python\nwhile True:\n    print(value)\n```\n"
+    text = block * 80
+    response = _Response(_chunks(text, "content", width=7))
+    _transport(monkeypatch, response)
+
+    result = cb._stream_chat_completion("http://fixture", {}, {"max_tokens": 20000}, max_retries=1)
+
+    assert result[0] == text
+    assert result[7] is None
+
+
+def test_generation_limits_off_still_stops_at_reported_max_tokens(monkeypatch):
+    monkeypatch.setenv("BENCHMARK_GENERATION_LIMITS", "off")
+    response = _Response([
+        {"choices": [{"delta": {"content": "answer"}}]},
+        {"choices": [], "usage": {"completion_tokens": 9}},
+        {"choices": [{"delta": {"content": " must not be consumed"}}]},
+    ])
+    _transport(monkeypatch, response)
+
+    result = cb._stream_chat_completion("http://fixture", {}, {"max_tokens": 8}, max_retries=1)
+
+    assert result[0] == "answer"
+    assert result[6] is True
+    assert result[7] is None
+    assert response.consumed == 2
+
+
+def test_generation_limits_off_disables_nonstream_usage_violation(monkeypatch):
+    monkeypatch.setenv("BENCHMARK_GENERATION_LIMITS", "off")
+    payload = {"choices": [{"message": {"content": "answer"}}], "usage": {
+        "completion_tokens": 20, "completion_tokens_details": {"reasoning_tokens": 9},
+    }}
+
+    class Response:
+        def __enter__(self) -> Response:
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            pass
+
+        def read(self) -> bytes:
+            return json.dumps(payload).encode()
+
+    monkeypatch.setattr(cb, "urlopen", lambda *_args, **_kwargs: Response())
+
+    result = cb.generate_answer(cb.GenerationConfig(
+        prompt="task", max_tokens=40, max_thinking_tokens=8,
+        is_streaming=False, reasoning_template_kwargs={},
+    ))
+
+    assert result[0] == "answer"
+    assert result[7] is None
+
+
 def test_usage_absent_cannot_convert_text_estimate_into_a_reasoning_budget_violation(monkeypatch):
     response = _Response(_chunks("Consider the requested operation carefully. " * 100, "reasoning"))
     _transport(monkeypatch, response)
