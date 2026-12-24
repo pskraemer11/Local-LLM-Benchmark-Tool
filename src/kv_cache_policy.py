@@ -1,8 +1,14 @@
 """Pure KV-pair policy shared by persisted configs and executable adapters.
 
-Only symmetric Q4_0 and Q8_0 pairs are emitted. Select the nearest combined
-bit budget (8 or 16), with the tie at 12 going to Q4_0. Missing one side
-mirrors the supplied side; missing both sides leaves the provider default.
+Explicit K/V types are preserved per side, including mixed pairs such as
+q8_0/q5_1: current local backends (the native llama.cpp build and LM
+Studio's bundled backend) support mixed pairs, so symmetrising to q4_0
+or q8_0 would silently change the configured pair. A missing side
+mirrors the supplied side; missing both sides leaves the provider
+default. Explicit values outside the known type set still fail closed.
+A pair without a compiled FlashAttention kernel can fall back to F16
+in llama.cpp (logged there); the LM Studio provider detects such a
+fallback as an effective-value mismatch.
 """
 
 from __future__ import annotations
@@ -61,8 +67,7 @@ def normalize_kv_pair(k_cache: Any = None, v_cache: Any = None) -> tuple[str | N
     k_type = k_type or v_type
     v_type = v_type or k_type
     assert k_type is not None and v_type is not None
-    cache_type = "q4_0" if _BITS[k_type] + _BITS[v_type] <= 12 else "q8_0"
-    return cache_type, cache_type
+    return k_type, v_type
 
 
 def runtime_kv_pair(k_cache: Any = None, v_cache: Any = None) -> tuple[str, str]:

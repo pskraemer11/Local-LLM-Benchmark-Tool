@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## Gemischte KV-Cache-Paare werden erhalten (24.12.2026)
+
+- **feat(kv):** `normalize_kv_pair` symmetrisiert nicht mehr zu q4_0/q8_0, sondern erhält die kanonischen K/V-Typen je Seite (fehlende Seite spiegelt die gesetzte; beide fehlend bleibt der Provider-Default q8_0/q8_0 über `runtime_kv_pair`; Müllwerte werfen weiterhin fail-closed). Grund: Die aktuellen lokalen Backends unterstützen gemischte Paare — der native llama.cpp-Build mit kompilierten FlashAttention-Paaren (u. a. q8_0/q5_1, q5_1/q5_1) und LM Studios gebündeltes Backend in neuerer Version (Nutzerangabe 24.12.); der frühere F16-Rückfall war ein Backend-Problem, kein Prinzip. Damit wird der Nutzerstandard k q8_0 / v q5_1 (große Modelle q5_1/q5_1) erstmals wirksam — die Registry-Einträge für Inkling/Muse standen bereits auf q8_0/q5_1 und wirkten bisher als q8_0/q8_0. Die LM-Studio-Effektivprüfung (`_kv_cache_matches`) akzeptiert gemischte Beobachtungen bei seitenweisem Match und lehnt "invalid"/F16-Rückfall weiterhin ab; TabbyAPI bleibt symmetrisch (Kompatibilitäts-Provider). Bewusste Grenze: keine Beschränkung auf kompilierte FA-Paarlisten — exotische Paare können nativ mit F16-Fallback laufen (Log) und werden im LM-Studio-Pfad als Mismatch erkannt. Tests: `test_kv_cache_policy.py` und die Provider-/Registry-Suiten auf Seitenerhaltung umgestellt (472 fokussierte Tests grün, Ruff/mypy sauber); Registry-Daten unverändert (Hash gleich, `validate --ci` Exit 0). Keine Live-Läufe.
+
 ## Test-Isolation gegen Generation-Limits-Env; t_out-Klarstellung (24.12.2026)
 
 - **test:** `tests/conftest.py` löscht `BENCHMARK_GENERATION_LIMITS` in der autouse-Isolation (Review-Befund zu 26e00c72: mit gesetzter Variable in der Prozessumgebung fielen 6 vorbestehende Repetition-Tests). Tests, die den Schalter prüfen, setzen ihn selbst per monkeypatch; verifiziert auch mit `off` in der Prozessumgebung.

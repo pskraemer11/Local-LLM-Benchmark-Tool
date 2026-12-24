@@ -1051,8 +1051,9 @@ class TestGuiConfigRegistrySync:
         assert entry["offload"] == 0.75
         assert entry["useUnifiedKvCache"] is True
         assert entry["context_length"] == 8192
-        assert entry["k_cache"] == "q4_0"
-        assert entry["v_cache"] == "q4_0"
+        # Config pair q5_1/q5_1 is persisted as configured, not snapped.
+        assert entry["k_cache"] == "q5_1"
+        assert entry["v_cache"] == "q5_1"
         save_registry.assert_called_once_with(registry)
 
     def test_write_context_mode_only_persists_context(self, tmp_path):
@@ -1256,7 +1257,8 @@ class TestGuiConfigRegistrySync:
 
         configs = rt.read_lms_configs(root)
 
-        assert configs[0]["k_cache"] == "q8_0"
+        # Parser preserves the mixed q5_1/q8_0 pair per side.
+        assert configs[0]["k_cache"] == "q5_1"
         assert configs[0]["v_cache"] == "q8_0"
         assert configs[0]["num_experts"] == 24
 
@@ -2755,7 +2757,7 @@ def test_identity_link_binds_runtime_config_to_one_gguf_artifact(tmp_path):
     assert runtime.use_unified_kv is True
     assert runtime.num_parallel == 4
     assert runtime.k_cache == "q8_0"
-    assert runtime.v_cache == "q8_0"
+    assert runtime.v_cache == "q5_1"
 
 
 def test_canonical_lms_identity_recovers_quant_from_path_when_selected_variant_is_unknown():
