@@ -60,7 +60,7 @@ actual type rather than normalize an unsafe loaded pair into a safe one.
 
 
 def normalize_kv_pair(k_cache: Any = None, v_cache: Any = None) -> tuple[str | None, str | None]:
-    """Return the supported symmetric pair; reject malformed explicit values."""
+    """Return the canonical pair, preserving each explicit side; reject malformed values."""
     k_type, v_type = kv_cache_type(k_cache), kv_cache_type(v_cache)
     if k_type is None and v_type is None:
         return None, None

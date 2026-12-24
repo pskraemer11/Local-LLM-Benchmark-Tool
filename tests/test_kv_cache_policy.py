@@ -268,6 +268,7 @@ def _native_kv_provider(
     ({"k_cache": "q8_0", "v_cache": "q4_0"}, False, False),
     ({"k_cache": "q5_1", "v_cache": "iq4_nl"}, False, False),
     ({"k_cache": "q8_0", "v_cache": "q8_0"}, False, False),
+    ({"k_cache": "q5_1", "v_cache": "q8_0"}, False, False),
     ({"k_cache": "f16", "v_cache": "f16"}, False, False),
     ({"k_cache": True, "v_cache": "q5_1"}, False, False),
 ])
@@ -280,6 +281,17 @@ def test_native_load_and_reuse_check_only_available_effective_kv(effective, vali
     assert current["kv_cache_verified"] is verified
     if not valid:
         assert current["runtime_matches"] is False
+
+
+def test_kv_cache_matches_rejects_invalid_and_swapped_sides():
+    # "invalid" is the sentinel _effective_kv_values produces for unparseable
+    # observed values; it must mismatch even without an expected pair.
+    assert LMStudioProvider._kv_cache_matches(
+        (None, None), {"k_cache": "invalid", "v_cache": "q8_0"}) == (False, False)
+    assert LMStudioProvider._kv_cache_matches(
+        ("q8_0", "q5_1"), {"k_cache": "q5_1", "v_cache": "q8_0"}) == (False, False)
+    assert LMStudioProvider._kv_cache_matches(
+        ("q8_0", "q5_1"), {"k_cache": "q8_0", "v_cache": "q5_1"}) == (True, True)
 
 
 def test_native_contradictory_echo_cannot_overrule_bound_instance():
