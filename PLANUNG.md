@@ -1490,3 +1490,38 @@ gemergt, commit `99d9d315`):
 
 Zustaendigkeit: Entwurf je Punkt laeuft beim Researcher (lesend); Umsetzung
 per coder nach Freigabe; Entscheidungen (7, 9, 8) als Vorlage beim Nutzer.
+
+### P1-Abarbeitung - Fortschritt (24.12.2026, Code-Teile aller Punkte)
+
+Stand: Code-Teile von P1-5, 6, 7, 9, 10 umgesetzt und reviewed (Gate PASS je
+Gruppe); ausstehend nur die Live-Belege (P1-5 Seed x2, P1-6 Paarung) und
+P1-8. Lokal auf `main` ahead 11, Versand durch Nutzer (ship.ps1) ausstehend.
+
+- P1-5 Code: EvalPlus-Seed validiert und je Request an den Server
+  (`f3994222`, `1cf6d34d`); lm-eval-Payload-Test pinnt seed 42. Wichtig:
+  lm-eval sendet ohne `--seed` weiterhin seed 1234 — "Kontrolle ohne Seed"
+  ist faktisch 42 gegen 1234. Live-Beleg MATH/Agentic x2 ausstehend.
+- P1-6 Code: Env-Schalter `BENCHMARK_GENERATION_LIMITS=off` (fail-closed,
+  `26e00c72`); Zaehlung A3/A4: 0 Guard-/Usage-Trigger in 102 Worker-
+  Generierungen. Paarung (12 Worker an/aus) ausstehend; ehrliche Erwartung
+  "kein messbarer Effekt in dieser Stichprobe".
+- P1-7 erledigt: Registry 41 -> 34 (7 Keys gestrichen: 2 Reranker,
+  clef-flash, 3 Leichen/Duplikate, zai-org/glm-4.6v; GGUF-only rnj-1-instruct
+  und magnitudedev bewusst behalten), compare-missing 8 -> 2,
+  `validate --ci` 0 Hinweise. Lokale Run-Specs auf den lmstudio-community-
+  Key umgebogen (gitignored). GGUF-Label ehrlich ("GGUF-Kandidaten nach
+  Blacklist-/Support-Filter").
+- P1-9 erledigt: q4_0-KV-Vorschlaege verworfen; Nutzerstandard k q8_0 /
+  v q5_1 (grosse Modelle q5_1/q5_1) — dafuer KV-Politik umgebaut:
+  `normalize_kv_pair` erhaelt Paare seitenweise (`91756746`), LM-Studio-
+  Effektivvergleich seitenweise, Tabby verweigert unabbbildbare Paare
+  laut (`c4eef608`). NariQ-Kontext 147456 uebernommen. Folgebefund:
+  `config_changes` zeigt jetzt 28 seitenweise KV-Differenzen gegen die
+  LMS-Ansicht (vorher symmetrisiert verdeckt) — reine Anzeige, kein Sync.
+- P1-10 erledigt: `pytest/` in CI/Review gesammelt (`50b07da1`),
+  evalplus==0.3.1 gepinnt (`229e010b`). pre_review_checks.ps1 bleibt
+  Nutzer-Live-Lauf (Guard verweigert ihn Agenten).
+
+Naechste Schritte: Live-Belege P1-6 (12 Worker an/aus) und P1-5 (MATH 2 Docs
+seed 42 x2, Agentic 2 Szenarien x2, Diff-Zaehlen statt Bit-Identitaet);
+danach P1-8 Stichprobenplan mit Nutzer.
