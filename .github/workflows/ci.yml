@@ -105,7 +105,7 @@ jobs:
           # Quick smoke test (do not require LM Studio server). pytest's
           # cacheprovider is disabled in pyproject.toml so runners never
           # share a workspace cache between jobs.
-          python -m pytest tests/ -v --tb=short
+          python -m pytest -q
 
   lint:
     name: Lint (ruff)

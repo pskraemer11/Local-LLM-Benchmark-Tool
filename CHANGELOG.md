@@ -6,6 +6,10 @@ Versionierung nach [Semantic Versioning](https://semver.org/lang/de/).
 
 Zentrales Änderungslog für das Local-LLM-Benchmark-Tool. Neueste Einträge zuerst.
 
+## CI sammelt die volle pytest-Suite (24.12.2026)
+
+- **ci:** `ci.yml` (Ubuntu) und `review.yml` (Windows und Linux) fuehren jetzt `python -m pytest -q` statt `python -m pytest tests/ -v --tb=short` aus; `testpaths` in `pyproject.toml` (`tests` + `pytest`) greift damit in allen drei Jobs (lokal 1806 Tests gesammelt). `pytest/test_template_drift.py` skippt ohne lokale Registry/GGUF sauber (in CI nicht vorhanden, kein Fail), `pytest/conftest.py`-tmp_path unter `pytest/artifacts/` (gitignored) unveraendert. `actionlint` Exit 0, beide YAMLs geparst. Keine Test- oder Codeaenderung, keine Laeufe.
+
 ## EvalPlus-Seed erreicht den Generierungs-Request (24.12.2026)
 
 - **fix(benchmark):** Vorher steuerte `seed` in `run_evalplus` nur die `rng.sample`-Auswahl; unvalidiert und ohne Wirkung auf die Generierung. Jetzt wird der Seed einmal am Anfang per `_validate_request_seed` validiert (`True`/`"42"` -> ValueError vor der Dataset-Ladung) und der validierte Wert fuer Auswahl und Generierung genutzt. Neuer Repo-Wrapper `_seeded_openai_chat_decoder_class` (Subclass von evalplus' `OpenAIChatDecoder`, lazy import wie die uebrigen evalplus-Importe) reicht `seed=` an `make_auto_request` durch; bei `None` bleibt der Request unveraendert, gleiches Seed je Request wie im Custom-Pfad (kein seed+Index). Kein Patch in site-packages, kein evalplus-Upgrade, `.jsonl`-Format (`task_id`/`solution`) unveraendert. Tests: `TestEvalPlusSeed` (seed=42 im Fake-Request, None ohne seed-Kwarg, True/`"42"` ValueError) plus Payload-Assertion `seed=42` in `pytest/test_lmeval_backend.py` (Payload-Test existierte, die Assertion fehlte). Keine Live-Laeufe.

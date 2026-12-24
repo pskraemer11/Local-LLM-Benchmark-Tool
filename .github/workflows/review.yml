@@ -89,7 +89,7 @@ jobs:
           python -m pip install langdetect immutabledict "antlr4-python3-runtime==4.11" nltk
       # pyproject.toml disables pytest's workspace cache; each runner keeps
       # its own OS-managed numbered temp root.
-      - run: python -m pytest tests/ -v --tb=short
+      - run: python -m pytest -q
 
   # Linux companion (21.12.2026): closes the "no Linux job" gap from the
   # project status. Windows stays the mandatory platform; this job provides
@@ -123,4 +123,4 @@ jobs:
           python -m pip install "lm-eval[api,math]" evalplus nvidia-ml-py3 psutil ruamel.yaml
           python -m pip install pytest pytest-cov pytest-mock responses gguf
           python -m pip install langdetect immutabledict "antlr4-python3-runtime==4.11" nltk
-          python -m pytest tests/ -v --tb=short
+          python -m pytest -q
