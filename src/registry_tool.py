@@ -1518,7 +1518,8 @@ def cmd_fill_size(
         for key, entry in reg.items():
             if not isinstance(entry, dict):
                 continue
-            if _lms_record_for_registry_key(key, [model]) is not None:
+            match_status, _matched_record = _lms_record_for_registry_key(key, [model])
+            if match_status == "unique":
                 proposals.setdefault(key, {})[str(candidate.path)] = (file_size, candidate.path)
 
     updated = conflicts = 0
@@ -2328,19 +2329,23 @@ def _registry_key_installed(
     return None
 
 
-def _missing_registry_keys(
+def _missing_and_ambiguous_registry_keys(
     lms: list[dict[str, Any]], registry: dict[str, Any] | None = None
-) -> list[str]:
-    """Registry-Keys ohne passendes installiertes LMS-Modell.
+) -> tuple[list[str], list[str]]:
+    """Split Registry-Keys into strictly missing and ambiguous ones.
 
-    Strenge Erkennung: @-Quant-Varianten nur installiert, wenn LMS exakt
-    diese Variante führt. (compare nutzt bewusst Substring - dort ist der
-    Report konservativ; Quarantäne entfernt nur nachweislich fehlende.)
+    Missing means zero LMS matches under the strict recognition (@-quant
+    variants count as installed only when LMS carries exactly that variant).
+    Ambiguous keys have two or more LMS matches: they are present, just not
+    uniquely attributable, so quarantine must report them instead of
+    removing them. (compare nutzt bewusst Substring - dort ist der Report
+    konservativ; Quarantäne entfernt nur nachweislich fehlende.)
     """
     reg = registry if registry is not None else load_registry()
     lms = _benchmark_lms_models(lms)
 
     missing: list[str] = []
+    ambiguous: list[str] = []
     for rn, re_ in reg.items():
         if (
             not isinstance(re_, dict)
@@ -2348,8 +2353,19 @@ def _missing_registry_keys(
             or not is_registry_candidate({"modelKey": rn})
         ):
             continue
-        if _lms_record_for_registry_key(rn, lms) is None:
+        status, _record = _lms_record_for_registry_key(rn, lms)
+        if status == "missing":
             missing.append(rn)
+        elif status == "ambiguous":
+            ambiguous.append(rn)
+    return missing, ambiguous
+
+
+def _missing_registry_keys(
+    lms: list[dict[str, Any]], registry: dict[str, Any] | None = None
+) -> list[str]:
+    """Registry-Keys mit null passenden LMS-Modellen (siehe Klassifizierung)."""
+    missing, _ambiguous = _missing_and_ambiguous_registry_keys(lms, registry=registry)
     return missing
 
 
@@ -2375,7 +2391,8 @@ def _gguf_for_key_exists(key: str, candidates: list[Any] | None = None) -> bool:
         }
         for candidate in candidates
     ]
-    return _lms_record_for_registry_key(key, candidate_models) is not None
+    status, _record = _lms_record_for_registry_key(key, candidate_models)
+    return status != "missing"
 
 
 def _config_claimed_by_other(
@@ -2427,8 +2444,10 @@ def cmd_quarantine_missing(
 
     reg = inventory.registry
     cfgs = inventory.configs
-    missing = _missing_registry_keys(lms, registry=reg)
+    missing, ambiguous = _missing_and_ambiguous_registry_keys(lms, registry=reg)
     gguf_candidates = _ensure_gguf_inventory(inventory)
+    for key in sorted(ambiguous):
+        print(f"  [HINWEIS] {key}: mehrdeutig (mehrere LMS-Treffer) - nicht quarantäniert")
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     quarantine_dir = CONFIG_ROOT / f"_quarantine_missing_{ts}"
@@ -2445,13 +2464,12 @@ def cmd_quarantine_missing(
             print(f"  [HINWEIS] {key}: GGUF existiert physisch - nur gemeldet (Index-Problem vermutet)")
             continue
         quarantined.append(key)
-        entry = reg.get(key)
-        is_partial = isinstance(entry, dict) and set(entry.keys()) <= {"reasoning", "blueprint"}
-        if not is_partial:
-            backup_entries[key] = entry
+        # Backup enthaelt jeden entfernten Eintrag vollstaendig, auch Stubs
+        # nur mit reasoning/blueprint - sonst waere die Ruecknahme unmoeglich.
+        backup_entries[key] = reg.get(key)
 
     remaining = {key: value for key, value in reg.items() if key not in quarantined}
-    planned_moves: list[tuple[str, Path, Path]] = []
+    planned_moves_by_source: dict[str, tuple[str, Path, Path]] = {}
     for key in quarantined if move_configs else []:
         for config in find_all_configs_for_registry_key(key, cfgs):
             claimed = _config_claimed_by_other(config, key, remaining, cfgs)
@@ -2465,8 +2483,15 @@ def cmd_quarantine_missing(
             nested = CONFIG_ROOT / config["publisher"] / config["dir_name"] / config["file_name"]
             source = nested if nested.is_file() else flat
             if source.is_file():
-                destination = quarantine_dir / source.relative_to(CONFIG_ROOT)
-                planned_moves.append((key, source, destination))
+                # Dieselbe Config kann zu mehreren quartaenaierten Keys
+                # gehoeren - nur einmal einplanen, sonst schlaegt der zweite
+                # Move auf das bereits existierende Ziel fehl.
+                source_identity = _path_identity(source)
+                if source_identity not in planned_moves_by_source:
+                    destination = quarantine_dir / source.relative_to(CONFIG_ROOT)
+                    planned_moves_by_source[source_identity] = (key, source, destination)
+
+    planned_moves = list(planned_moves_by_source.values())
 
     for key in quarantined:
         action = "würde verschieben/entfernen" if dry_run else "wird verschoben/entfernt"
@@ -2524,7 +2549,8 @@ def cmd_quarantine_missing(
     print(
         f"[OK] {len(quarantined)} Modelle {verb}, "
         f"{len(planned_moves) if not dry_run else 0} Config(s) verschoben, "
-        f"{len(reported)} nur gemeldet (GGUF vorhanden)."
+        f"{len(reported)} nur gemeldet (GGUF vorhanden), "
+        f"{len(ambiguous)} mehrdeutig (nicht entfernt)."
     )
     return 0 if not reported else 2
 
@@ -3945,8 +3971,14 @@ def _lms_identity_keys(model: dict[str, Any]) -> set[str]:
 def _lms_record_for_registry_key(
     registry_key: str,
     models: list[dict[str, Any]],
-) -> dict[str, Any] | None:
-    """Find one eligible LMS record; return ``None`` for ambiguity."""
+) -> tuple[str, dict[str, Any] | None]:
+    """Find eligible LMS records and report the match status explicitly.
+
+    Returns ``(status, record)`` with status ``missing`` (no match, record
+    ``None``), ``unique`` (exactly one match, record set) or ``ambiguous``
+    (two or more matches, record ``None``). Ambiguity must never be treated
+    as absence: callers that remove entries key off ``missing`` only.
+    """
     registry_aliases = _identity_aliases(registry_key)
     # ``@?`` is the explicit unknown-quant placeholder and therefore matches
     # an LMS base record whose quantization metadata is absent.
@@ -3971,7 +4003,11 @@ def _lms_record_for_registry_key(
                 if model not in matches:
                     matches.append(model)
                 break
-    return matches[0] if len(matches) == 1 else None
+    if not matches:
+        return "missing", None
+    if len(matches) == 1:
+        return "unique", matches[0]
+    return "ambiguous", None
 
 
 def _lms_matches_registry_key(model: dict[str, Any], registry_key: str) -> bool:
@@ -4098,8 +4134,8 @@ def _rekey_registry_to_lms(
         entry = registry.get(old_key)
         if not isinstance(entry, dict) or not is_registry_candidate({"modelKey": old_key}):
             continue
-        model = _lms_record_for_registry_key(old_key, models)
-        if model is None:
+        match_status, model = _lms_record_for_registry_key(old_key, models)
+        if match_status != "unique" or model is None:
             continue
         new_key = _canonical_lms_key(model)
         if "@" not in new_key:
